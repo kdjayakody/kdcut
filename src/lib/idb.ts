@@ -1,0 +1,69 @@
+const DB_NAME = 'kdcut'
+const DB_VERSION = 1
+const MEDIA_STORE = 'media'
+
+export interface StoredMedia {
+  id: string
+  blob: Blob
+  name: string
+  mimeType: string
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION)
+    request.onupgradeneeded = () => {
+      const db = request.result
+      if (!db.objectStoreNames.contains(MEDIA_STORE)) {
+        db.createObjectStore(MEDIA_STORE, { keyPath: 'id' })
+      }
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB'))
+  })
+}
+
+export async function saveMediaBlob(record: StoredMedia): Promise<void> {
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readwrite')
+    tx.objectStore(MEDIA_STORE).put(record)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save media'))
+  })
+  db.close()
+}
+
+export async function loadMediaBlob(id: string): Promise<StoredMedia | undefined> {
+  const db = await openDb()
+  const record = await new Promise<StoredMedia | undefined>((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readonly')
+    const request = tx.objectStore(MEDIA_STORE).get(id)
+    request.onsuccess = () => resolve(request.result as StoredMedia | undefined)
+    request.onerror = () => reject(request.error ?? new Error('Failed to load media'))
+  })
+  db.close()
+  return record
+}
+
+export async function deleteMediaBlob(id: string): Promise<void> {
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readwrite')
+    tx.objectStore(MEDIA_STORE).delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete media'))
+  })
+  db.close()
+}
+
+export async function clearMediaBlobs(): Promise<void> {
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readwrite')
+    tx.objectStore(MEDIA_STORE).clear()
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to clear media'))
+  })
+  db.close()
+}

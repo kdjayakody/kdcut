@@ -1,0 +1,146 @@
+import { createId } from './ids'
+import { saveMediaBlob } from './idb'
+import { detectKind } from './mime'
+import { DEFAULT_IMAGE_DURATION, type MediaAsset, type MediaKind } from '../types'
+
+function waitForEvent(target: EventTarget, event: string, errorEvent = 'error'): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onSuccess = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = () => {
+      cleanup()
+      reject(new Error(`Failed to load media (${event})`))
+    }
+    const cleanup = () => {
+      target.removeEventListener(event, onSuccess)
+      target.removeEventListener(errorEvent, onError)
+    }
+    target.addEventListener(event, onSuccess, { once: true })
+    target.addEventListener(errorEvent, onError, { once: true })
+  })
+}
+
+async function resolveMediaDuration(media: HTMLMediaElement): Promise<number> {
+  if (Number.isFinite(media.duration) && media.duration > 0) {
+    return media.duration
+  }
+
+  // MediaRecorder blobs often report Infinity until the browser is forced to seek.
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      media.removeEventListener('seeked', finish)
+      media.removeEventListener('durationchange', finish)
+      resolve()
+    }
+    media.addEventListener('seeked', finish)
+    media.addEventListener('durationchange', finish)
+    try {
+      media.currentTime = 1e10
+    } catch {
+      finish()
+    }
+    window.setTimeout(finish, 1500)
+  })
+
+  const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0
+  try {
+    media.currentTime = 0
+  } catch {
+    // Ignore reset failures on incomplete media.
+  }
+  return duration
+}
+
+async function probeVideo(url: string): Promise<{ duration: number; width: number; height: number }> {
+  const video = document.createElement('video')
+  video.preload = 'auto'
+  video.muted = true
+  video.playsInline = true
+  video.src = url
+  await waitForEvent(video, 'loadedmetadata')
+  const duration = await resolveMediaDuration(video)
+  return { duration, width: video.videoWidth, height: video.videoHeight }
+}
+
+async function probeAudio(url: string): Promise<{ duration: number }> {
+  const audio = document.createElement('audio')
+  audio.preload = 'auto'
+  audio.src = url
+  await waitForEvent(audio, 'loadedmetadata')
+  return { duration: await resolveMediaDuration(audio) }
+}
+
+async function probeImage(url: string): Promise<{ width: number; height: number }> {
+  const image = new Image()
+  image.src = url
+  await waitForEvent(image, 'load')
+  return { width: image.naturalWidth, height: image.naturalHeight }
+}
+
+export async function importMediaFile(file: File): Promise<MediaAsset> {
+  const kind = detectKind(file)
+  if (!kind) {
+    throw new Error(`Unsupported file type: ${file.name}`)
+  }
+
+  const objectUrl = URL.createObjectURL(file)
+  const id = createId('asset')
+  let duration = DEFAULT_IMAGE_DURATION
+  let width: number | undefined
+  let height: number | undefined
+
+  try {
+    if (kind === 'video') {
+      const meta = await probeVideo(objectUrl)
+      duration = Math.max(meta.duration, 0.1)
+      width = meta.width
+      height = meta.height
+    } else if (kind === 'audio') {
+      const meta = await probeAudio(objectUrl)
+      duration = Math.max(meta.duration, 0.1)
+    } else {
+      const meta = await probeImage(objectUrl)
+      width = meta.width
+      height = meta.height
+    }
+  } catch (error) {
+    URL.revokeObjectURL(objectUrl)
+    throw error
+  }
+
+  await saveMediaBlob({
+    id,
+    blob: file,
+    name: file.name,
+    mimeType: file.type || fallbackMime(kind),
+  })
+
+  return {
+    id,
+    name: file.name,
+    kind,
+    mimeType: file.type || fallbackMime(kind),
+    duration,
+    width,
+    height,
+    objectUrl,
+    size: file.size,
+  }
+}
+
+export async function importMediaBlob(
+  blob: Blob,
+  name: string,
+  kind: MediaKind,
+): Promise<MediaAsset> {
+  const file = new File([blob], name, { type: blob.type || fallbackMime(kind) })
+  return importMediaFile(file)
+}
+
+function fallbackMime(kind: MediaKind): string {
+  if (kind === 'video') return 'video/webm'
+  if (kind === 'audio') return 'audio/wav'
+  return 'image/png'
+}
