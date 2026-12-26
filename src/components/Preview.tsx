@@ -70,7 +70,13 @@ export function Preview() {
   return (
     <section className="preview-column">
       <div className="preview-stage">
-        <div className="preview-frame">
+        <div
+          className="preview-frame"
+          style={{
+            aspectRatio: `${width} / ${height}`,
+            ['--preview-ratio' as string]: width / height,
+          }}
+        >
           <canvas ref={canvasRef} width={width} height={height} data-testid="preview-canvas" />
         </div>
       </div>
