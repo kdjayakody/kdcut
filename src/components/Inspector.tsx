@@ -25,7 +25,7 @@ export function Inspector() {
               <input
                 type="number"
                 min={0}
-                step={0.1}
+                step={0.01}
                 value={Number(clip.start.toFixed(2))}
                 onChange={(event) => updateClip(clip.id, { start: Number(event.target.value) })}
               />
@@ -35,7 +35,7 @@ export function Inspector() {
               <input
                 type="number"
                 min={0}
-                step={0.1}
+                step={0.01}
                 value={Number(clip.trimIn.toFixed(2))}
                 onChange={(event) => updateClip(clip.id, { trimIn: Number(event.target.value) })}
               />
@@ -45,7 +45,7 @@ export function Inspector() {
               <input
                 type="number"
                 min={0}
-                step={0.1}
+                step={0.01}
                 value={Number(clip.trimOut.toFixed(2))}
                 onChange={(event) => updateClip(clip.id, { trimOut: Number(event.target.value) })}
               />
@@ -139,7 +139,7 @@ export function Inspector() {
                   <input
                     type="number"
                     min={0.1}
-                    step={0.1}
+                    step={0.01}
                     value={Number(clip.duration.toFixed(2))}
                     onChange={(event) => updateClip(clip.id, { duration: Number(event.target.value) })}
                   />

@@ -200,9 +200,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     })
   },
 
-  setVolume: (volume) => set({ volume: clamp(volume, 0, 1), muted: volume === 0 ? get().muted : false }),
+  setVolume: (volume) => set({ volume: clamp(volume, 0, 1), muted: volume <= 0 }),
 
-  toggleMute: () => set({ muted: !get().muted }),
+  toggleMute: () => set(({ muted, volume }) => ({
+    muted: !muted,
+    volume: muted && volume === 0 ? 0.5 : volume,
+  })),
 
   setCanvasSize: (width, height) => {
     set({ width, height })
@@ -343,8 +346,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           next.trimOut = clamp(rawOut, next.trimIn + MIN_CLIP_DURATION, sourceDuration)
           next.duration = next.trimOut - next.trimIn
         }
-        return next
+        const changed = (Object.keys(next) as (keyof TimelineClip)[]).some((key) => next[key] !== clip[key])
+        return changed ? next : clip
       })
+      if (clips.every((clip, index) => clip === state.clips[index])) return state
       return {
         ...applyClipEdit(state, clips),
         past: appendHistory(state.past, cloneClips(state.clips)),

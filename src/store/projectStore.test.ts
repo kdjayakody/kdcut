@@ -171,3 +171,25 @@ describe('projectStore', () => {
     expect(textClips[1].y).toBe(0.18)
   })
 })
+
+it('preserves redo after a clamped edit changes nothing', () => {
+  seedStore([sampleVideoAsset], [sampleVideoClip])
+  const editor = useProjectStore.getState()
+  editor.updateClip(sampleVideoClip.id, { start: 2 })
+  editor.undo()
+  editor.updateClip(sampleVideoClip.id, { start: -1 })
+  editor.redo()
+  expect(useProjectStore.getState().clips[0].start).toBe(2)
+})
+
+it('recovers audible volume from zero and preserves nonzero levels', () => {
+  const editor = useProjectStore.getState()
+  editor.setVolume(0)
+  expect(useProjectStore.getState().muted).toBe(true)
+  editor.toggleMute()
+  expect(useProjectStore.getState()).toMatchObject({ muted: false, volume: 0.5 })
+  editor.setVolume(0.3)
+  editor.toggleMute()
+  editor.toggleMute()
+  expect(useProjectStore.getState().volume).toBe(0.3)
+})

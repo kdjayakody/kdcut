@@ -70,15 +70,22 @@ export function Header() {
         100% Offline • Files stay on your device
       </div>
       <div className="header-actions">
-        {busyLabel ? <span className="header-status">{busyLabel}</span> : null}
-        {!busyLabel && statusMessage ? (
-          <span className="header-status" data-testid="status-message">
-            {statusMessage}
-          </span>
-        ) : null}
+        <div role="status" aria-atomic="true">
+          {busyLabel ? <span className="header-status">{busyLabel}</span> : null}
+          {!busyLabel && statusMessage ? (
+            <span className="header-status" data-testid="status-message">
+              {statusMessage}
+            </span>
+          ) : null}
+        </div>
         {exporting ? (
           <div style={{ width: 140 }}>
-            <div className="progress">
+            <div
+              className="progress"
+              role="progressbar"
+              aria-label="Export progress"
+              aria-valuenow={Math.round((exportProgress ?? 0) * 100)}
+            >
               <span style={{ width: `${Math.round((exportProgress ?? 0) * 100)}%` }} />
             </div>
           </div>

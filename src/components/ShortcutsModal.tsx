@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 interface ShortcutsModalProps {
   open: boolean
   onClose: () => void
@@ -10,16 +12,35 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['L'], label: 'Play / shuttle forward (1×, 2×, 4×)' },
   { keys: ['←', '→'], label: 'Step backward / forward 1 frame' },
   { keys: ['Delete', 'Backspace'], label: 'Delete selected clip' },
+  { keys: ['Ctrl/Cmd + Z'], label: 'Undo' },
+  { keys: ['Ctrl/Cmd + Shift + Z', 'Ctrl + Y'], label: 'Redo' },
   { keys: ['?'], label: 'Toggle this shortcuts help modal' },
 ]
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
+  const closeButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const previous = document.activeElement
+    closeButton.current?.focus()
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [open])
+
   if (!open) return null
 
   return (
     <div
       className="modal-backdrop"
       role="dialog"
+      onKeyDown={(event) => {
+        // Close is the only interactive element in this dialog.
+        if (event.key === 'Tab') {
+          event.preventDefault()
+          closeButton.current?.focus()
+        }
+      }}
       aria-modal="true"
       aria-labelledby="shortcuts-modal-title"
       data-testid="shortcuts-modal"
@@ -30,7 +51,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
           <h2 id="shortcuts-modal-title" style={{ margin: 0, fontSize: 16 }}>
             Keyboard Shortcuts
           </h2>
-          <button className="btn" onClick={onClose} aria-label="Close shortcuts help">
+          <button ref={closeButton} className="btn" onClick={onClose} aria-label="Close shortcuts help">
             Close
           </button>
         </div>

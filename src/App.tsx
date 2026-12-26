@@ -26,9 +26,15 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey) return
+      const helpKey = event.key === '?' || (event.shiftKey && event.key === '/')
+      if (event.repeat && (helpKey || event.code === 'Space' || ['j', 'l'].includes(event.key.toLowerCase()))) {
+        if (event.target === document.body) event.preventDefault()
+        return
+      }
       const target = event.target as HTMLElement | null
       if (showShortcuts) {
-        if (event.key === 'Escape' || (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey)) {
+        if (event.key === 'Escape' || (helpKey && !event.metaKey && !event.ctrlKey && !event.altKey)) {
           event.preventDefault()
           setShowShortcuts(false)
         }
@@ -54,7 +60,7 @@ export default function App() {
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
-      if (event.key === '?') {
+      if (helpKey) {
         event.preventDefault()
         setShowShortcuts((open) => !open)
         return
@@ -93,6 +99,7 @@ export default function App() {
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (tag === 'BUTTON') return
+        event.preventDefault()
         deleteSelected()
       }
     }
