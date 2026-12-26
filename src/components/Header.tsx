@@ -1,5 +1,6 @@
 import { downloadBlob, exportTimeline } from '../lib/exportTimeline'
 import { useProjectStore } from '../store/projectStore'
+import { ASPECT_PRESETS } from '../types'
 
 export function Header() {
   const projectName = useProjectStore((state) => state.projectName)
@@ -14,11 +15,15 @@ export function Header() {
   const busyLabel = useProjectStore((state) => state.busyLabel)
   const statusMessage = useProjectStore((state) => state.statusMessage)
   const setPlaying = useProjectStore((state) => state.setPlaying)
+  const setCanvasSize = useProjectStore((state) => state.setCanvasSize)
   const setExportProgress = useProjectStore((state) => state.setExportProgress)
   const setBusyLabel = useProjectStore((state) => state.setBusyLabel)
   const setStatusMessage = useProjectStore((state) => state.setStatusMessage)
 
   const exporting = exportProgress !== null
+  const activePresetId =
+    ASPECT_PRESETS.find((preset) => preset.width === width && preset.height === height)?.id ??
+    ASPECT_PRESETS[0].id
 
   const onExport = async () => {
     if (clips.length === 0) {
@@ -78,6 +83,23 @@ export function Header() {
             </div>
           </div>
         ) : null}
+        <select
+          className="preset-select"
+          data-testid="aspect-preset"
+          aria-label="Aspect ratio preset"
+          value={activePresetId}
+          disabled={exporting}
+          onChange={(event) => {
+            const preset = ASPECT_PRESETS.find((item) => item.id === event.target.value)
+            if (preset) setCanvasSize(preset.width, preset.height)
+          }}
+        >
+          {ASPECT_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.label}
+            </option>
+          ))}
+        </select>
         <button
           className="btn btn-primary"
           data-testid="export-button"

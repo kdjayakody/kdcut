@@ -10,7 +10,8 @@ import {
 } from '../lib/persist'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
-import { clearMediaBlobs } from '../lib/idb'
+import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
+import { mediaRuntime } from '../engine/runtime'
 import {
   DEFAULT_IMAGE_DURATION,
   MIN_CLIP_DURATION,
@@ -25,6 +26,16 @@ import {
 const VIDEO_TRACK_ID = 'track_video'
 const TEXT_TRACK_ID = 'track_text'
 const AUDIO_TRACK_ID = 'track_audio'
+const MAX_HISTORY = 50
+
+function cloneClips(clips: TimelineClip[]): TimelineClip[] {
+  return clips.map((clip) => ({ ...clip }))
+}
+
+function appendHistory(past: TimelineClip[][], snapshot: TimelineClip[]): TimelineClip[][] {
+  const next = [...past, snapshot]
+  return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next
+}
 
 export const DEFAULT_TRACKS: Track[] = [
   { id: VIDEO_TRACK_ID, kind: 'video', name: 'V1  Video / Image' },
@@ -37,7 +48,7 @@ function clipEnd(clip: TimelineClip): number {
 }
 
 function timelineDuration(clips: TimelineClip[]): number {
-  return clips.reduce((max, clip) => Math.max(max, clipEnd(clip)), 0)
+  return clips.reduce((max, clip) => Math.max(max, clipEnd(clip)), 1)
 }
 
 function nextStartOnTrack(clips: TimelineClip[], trackId: string): number {
@@ -53,6 +64,8 @@ interface EditorState {
   assets: MediaAsset[]
   tracks: Track[]
   clips: TimelineClip[]
+  past: TimelineClip[][]
+  future: TimelineClip[][]
   selectedClipId: string | null
   playhead: number
   playing: boolean
@@ -74,6 +87,7 @@ interface EditorState {
   stepFrame: (frames: number) => void
   setVolume: (volume: number) => void
   toggleMute: () => void
+  setCanvasSize: (width: number, height: number) => void
   selectClip: (id: string | null) => void
   importFiles: (files: FileList | File[]) => Promise<void>
   addAssetToTimeline: (assetId: string) => void
@@ -83,10 +97,14 @@ interface EditorState {
   trimClip: (id: string, edge: 'start' | 'end', time: number) => void
   splitSelected: () => void
   deleteSelected: () => void
+  commitHistorySnapshot: (snapshot: TimelineClip[]) => void
+  undo: () => void
+  redo: () => void
   loadSampleProject: () => Promise<void>
   resetProject: () => Promise<void>
   hydrate: () => Promise<void>
   persist: () => void
+  setPxPerSecond: (value: number) => void
   setBusyLabel: (label: string | null) => void
   setExportProgress: (progress: number | null) => void
   setStatusMessage: (message: string | null) => void
@@ -104,6 +122,13 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
   }
 }
 
+function applyClipEdit(state: EditorState, clips: TimelineClip[]) {
+  const end = timelineDuration(clips)
+  return state.playhead >= end
+    ? { clips, playhead: end, playing: false }
+    : { clips }
+}
+
 export const useProjectStore = create<EditorState>((set, get) => ({
   projectName: 'Untitled project',
   width: PROJECT_WIDTH,
@@ -111,6 +136,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   assets: [],
   tracks: DEFAULT_TRACKS,
   clips: [],
+  past: [],
+  future: [],
   selectedClipId: null,
   playhead: 0,
   playing: false,
@@ -123,7 +150,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   exportProgress: null,
   statusMessage: null,
 
-  duration: () => Math.max(timelineDuration(get().clips), 1),
+  duration: () => timelineDuration(get().clips),
 
   setPlayhead: (time) => {
     const duration = get().duration()
@@ -177,14 +204,19 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
   toggleMute: () => set({ muted: !get().muted }),
 
+  setCanvasSize: (width, height) => {
+    set({ width, height })
+    get().persist()
+  },
+
   selectClip: (id) => set({ selectedClipId: id }),
 
   importFiles: async (files) => {
     const list = Array.from(files)
     if (list.length === 0) return
     set({ busyLabel: 'Importing media…', statusMessage: null })
+    const imported: MediaAsset[] = []
     try {
-      const imported: MediaAsset[] = []
       for (const file of list) {
         imported.push(await importMediaFile(file))
       }
@@ -194,6 +226,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       }
       set({ statusMessage: `Imported ${imported.length} file${imported.length === 1 ? '' : 's'}` })
     } catch (error) {
+      for (const asset of imported) {
+        URL.revokeObjectURL(asset.objectUrl)
+        await deleteMediaBlob(asset.id).catch(() => undefined)
+      }
       const message = error instanceof Error ? error.message : 'Import failed'
       set({ statusMessage: message })
     } finally {
@@ -222,6 +258,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       opacity: 1,
     }
     set((state) => ({
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
       clips: [...state.clips, clip],
       selectedClipId: clip.id,
     }))
@@ -251,6 +289,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       y: overlappingText.length > 0 ? 0.18 : 0.82,
     }
     set((state) => ({
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
       clips: [...state.clips, clip],
       selectedClipId: clip.id,
     }))
@@ -258,36 +298,74 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   updateClip: (id, patch) => {
-    set((state) => ({
-      clips: state.clips.map((clip) => {
+    set((state) => {
+      const clips = state.clips.map((clip) => {
         if (clip.id !== id) return clip
-        const next = { ...clip, ...patch }
+        const asset = clip.assetId ? state.assets.find((item) => item.id === clip.assetId) : undefined
+        const sourceDuration =
+          clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated'
+            ? Number.POSITIVE_INFINITY
+            : (asset?.duration ?? clip.trimOut)
+
+        const next: TimelineClip = { ...clip, ...patch }
+
+        if (patch.start !== undefined) {
+          next.start = Number.isFinite(patch.start) ? Math.max(0, patch.start) : clip.start
+        }
+        if (patch.volume !== undefined) {
+          next.volume = Number.isFinite(patch.volume) ? clamp(patch.volume, 0, 1) : clip.volume
+        }
+        if (patch.opacity !== undefined) {
+          next.opacity = Number.isFinite(patch.opacity) ? clamp(patch.opacity, 0, 1) : clip.opacity
+        }
+        if (patch.fontSize !== undefined) {
+          next.fontSize = Number.isFinite(patch.fontSize)
+            ? clamp(patch.fontSize, 12, 160)
+            : clip.fontSize
+        }
+        if (patch.x !== undefined) {
+          next.x = Number.isFinite(patch.x) ? clamp(patch.x, 0, 1) : clip.x
+        }
+        if (patch.y !== undefined) {
+          next.y = Number.isFinite(patch.y) ? clamp(patch.y, 0, 1) : clip.y
+        }
         if (patch.duration !== undefined) {
-          next.duration = Math.max(MIN_CLIP_DURATION, patch.duration)
+          const validDuration = Number.isFinite(patch.duration) ? patch.duration : clip.duration
+          const maxDuration = Math.max(MIN_CLIP_DURATION, sourceDuration - next.trimIn)
+          next.duration = clamp(validDuration, MIN_CLIP_DURATION, maxDuration)
           next.trimOut = next.trimIn + next.duration
         }
         if (patch.trimIn !== undefined || patch.trimOut !== undefined) {
-          next.trimIn = Math.max(0, next.trimIn)
-          next.trimOut = Math.max(next.trimIn + MIN_CLIP_DURATION, next.trimOut)
+          const rawIn = Number.isFinite(next.trimIn) ? next.trimIn : clip.trimIn
+          const rawOut = Number.isFinite(next.trimOut) ? next.trimOut : clip.trimOut
+          const maxTrimIn = Math.max(0, sourceDuration - MIN_CLIP_DURATION)
+          next.trimIn = clamp(rawIn, 0, maxTrimIn)
+          next.trimOut = clamp(rawOut, next.trimIn + MIN_CLIP_DURATION, sourceDuration)
           next.duration = next.trimOut - next.trimIn
         }
         return next
-      }),
-    }))
+      })
+      return {
+        ...applyClipEdit(state, clips),
+        past: appendHistory(state.past, cloneClips(state.clips)),
+        future: [],
+      }
+    })
     get().persist()
   },
 
   moveClip: (id, start) => {
-    set((state) => ({
-      clips: state.clips.map((clip) =>
+    set((state) => {
+      const clips = state.clips.map((clip) =>
         clip.id === id ? { ...clip, start: Math.max(0, snapTime(start)) } : clip,
-      ),
-    }))
+      )
+      return applyClipEdit(state, clips)
+    })
   },
 
   trimClip: (id, edge, time) => {
-    set((state) => ({
-      clips: state.clips.map((clip) => {
+    set((state) => {
+      const clips = state.clips.map((clip) => {
         if (clip.id !== id) return clip
         const asset = clip.assetId ? state.assets.find((item) => item.id === clip.assetId) : undefined
         const sourceDuration =
@@ -314,8 +392,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           duration,
           trimOut: clip.trimIn + duration,
         }
-      }),
-    }))
+      })
+      return applyClipEdit(state, clips)
+    })
   },
 
   splitSelected: () => {
@@ -339,40 +418,89 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       duration: clip.duration - offset,
       trimIn: clip.trimIn + offset,
     }
-    set({
+    set((state) => ({
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
       clips: clips.flatMap((item) => (item.id === clip.id ? [left, right] : [item])),
       selectedClipId: right.id,
       statusMessage: 'Clip split at playhead',
-    })
+    }))
     get().persist()
   },
 
   deleteSelected: () => {
     const { selectedClipId, clips } = get()
     if (!selectedClipId) return
-    set({
-      clips: clips.filter((clip) => clip.id !== selectedClipId),
+    set((state) => ({
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
+      ...applyClipEdit(state, clips.filter((clip) => clip.id !== selectedClipId)),
       selectedClipId: null,
-    })
+    }))
+    get().persist()
+  },
+
+  commitHistorySnapshot: (snapshot) => {
+    set((state) => ({
+      past: appendHistory(state.past, cloneClips(snapshot)),
+      future: [],
+    }))
+  },
+
+  undo: () => {
+    const { past, clips, selectedClipId } = get()
+    if (past.length === 0) return
+    const previous = past[past.length - 1]
+    const nextPast = past.slice(0, -1)
+    set((state) => ({
+      ...applyClipEdit(state, cloneClips(previous)),
+      past: nextPast,
+      future: [cloneClips(clips), ...state.future].slice(0, MAX_HISTORY),
+      selectedClipId: previous.some((clip) => clip.id === selectedClipId) ? selectedClipId : null,
+      statusMessage: 'Undid last edit',
+    }))
+    get().persist()
+  },
+
+  redo: () => {
+    const { future, clips, selectedClipId } = get()
+    if (future.length === 0) return
+    const [next, ...rest] = future
+    set((state) => ({
+      ...applyClipEdit(state, cloneClips(next)),
+      past: appendHistory(state.past, cloneClips(clips)),
+      future: rest,
+      selectedClipId: next.some((clip) => clip.id === selectedClipId) ? selectedClipId : null,
+      statusMessage: 'Redid edit',
+    }))
     get().persist()
   },
 
   loadSampleProject: async () => {
     set({ busyLabel: 'Building sample project…', playing: false, statusMessage: null })
     try {
-      await get().resetProject()
       const audioBlob = generateToneWav(5)
+
+      let videoBlob: Blob | null = null
+      try {
+        videoBlob = await generateSampleVideoBlob(5)
+      } catch {
+        videoBlob = null
+      }
+
+      await get().resetProject()
       const audioAsset = await importMediaBlob(audioBlob, 'sample-tone.wav', 'audio')
 
       let videoAsset: MediaAsset | null = null
-      try {
-        const videoBlob = await generateSampleVideoBlob(5)
-        videoAsset = await importMediaBlob(videoBlob, 'sample-demo.webm', 'video')
-        if (videoAsset.duration < 1) {
-          videoAsset = { ...videoAsset, duration: 5 }
+      if (videoBlob) {
+        try {
+          videoAsset = await importMediaBlob(videoBlob, 'sample-demo.webm', 'video')
+          if (videoAsset.duration < 1) {
+            videoAsset = { ...videoAsset, duration: 5 }
+          }
+        } catch {
+          videoAsset = null
         }
-      } catch {
-        videoAsset = null
       }
 
       const clips: TimelineClip[] = []
@@ -444,6 +572,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         projectName: 'Sample project',
         assets,
         clips,
+        past: [],
+        future: [],
         selectedClipId: clips[0]?.id ?? null,
         playhead: 0,
         statusMessage: 'Sample project loaded — press Play to preview',
@@ -458,6 +588,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   resetProject: async () => {
+    mediaRuntime.dispose()
     for (const asset of get().assets) {
       URL.revokeObjectURL(asset.objectUrl)
     }
@@ -467,6 +598,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       projectName: 'Untitled project',
       assets: [],
       clips: [],
+      past: [],
+      future: [],
       tracks: DEFAULT_TRACKS,
       selectedClipId: null,
       playhead: 0,
@@ -496,6 +629,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   persist: () => {
     saveProjectSnapshot(snapshotFromState(get()))
   },
+
+  setPxPerSecond: (value) => set({ pxPerSecond: clamp(value, 20, 240) }),
 
   setBusyLabel: (busyLabel) => set({ busyLabel }),
   setExportProgress: (exportProgress) => set({ exportProgress }),

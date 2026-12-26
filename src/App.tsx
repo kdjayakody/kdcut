@@ -11,9 +11,10 @@ export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false)
   const hydrate = useProjectStore((state) => state.hydrate)
   const hydrated = useProjectStore((state) => state.hydrated)
-  const persist = useProjectStore((state) => state.persist)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const togglePlay = useProjectStore((state) => state.togglePlay)
+  const undo = useProjectStore((state) => state.undo)
+  const redo = useProjectStore((state) => state.redo)
   const shuttleBackward = useProjectStore((state) => state.shuttleBackward)
   const pausePlayback = useProjectStore((state) => state.pausePlayback)
   const shuttleForward = useProjectStore((state) => state.shuttleForward)
@@ -26,14 +27,29 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (
-        target &&
-        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
-      ) {
+      if (showShortcuts) {
+        if (event.key === 'Escape' || (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey)) {
+          event.preventDefault()
+          setShowShortcuts(false)
+        }
         return
       }
-      if (event.key === 'Escape' && showShortcuts) {
-        setShowShortcuts(false)
+      const tag = target?.tagName ?? ''
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target.isContentEditable)) {
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) {
+          redo()
+        } else {
+          undo()
+        }
+        return
+      }
+      if (event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        redo()
         return
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -44,6 +60,7 @@ export default function App() {
         return
       }
       if (event.code === 'Space') {
+        if (tag === 'BUTTON') return
         event.preventDefault()
         togglePlay()
         return
@@ -75,17 +92,13 @@ export default function App() {
         return
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (tag === 'BUTTON') return
         deleteSelected()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deleteSelected, pausePlayback, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay])
-
-  useEffect(() => {
-    const id = window.setInterval(() => persist(), 1500)
-    return () => window.clearInterval(id)
-  }, [persist])
+  }, [deleteSelected, pausePlayback, redo, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay, undo])
 
   if (!hydrated) {
     return (

@@ -1,4 +1,4 @@
-import { mediaRuntime } from '../engine/runtime'
+import { MediaRuntime } from '../engine/runtime'
 import { extensionForMime, pickRecorderMimeType } from './mime'
 import type { MediaAsset, TimelineClip } from '../types'
 
@@ -13,21 +13,84 @@ export interface ExportOptions {
   onProgress: (progress: number) => void
 }
 
-function collectCapturedAudioTracks(): MediaStreamTrack[] {
-  const tracks: MediaStreamTrack[] = []
-  for (const element of mediaRuntime.getMediaElements()) {
-    const capture = (
-      element as HTMLMediaElement & { captureStream?: () => MediaStream }
-    ).captureStream
-    if (typeof capture !== 'function') continue
+interface AudioMixHandle {
+  tracks: MediaStreamTrack[]
+  cleanup: () => void
+}
+
+async function createMixedAudioTracks(elements: HTMLMediaElement[]): Promise<AudioMixHandle> {
+  if (elements.length === 0) {
+    return { tracks: [], cleanup: () => undefined }
+  }
+
+  if (typeof AudioContext !== 'undefined') {
     try {
-      const stream = capture.call(element)
-      tracks.push(...stream.getAudioTracks())
+      const audioCtx = new AudioContext()
+      await audioCtx.resume().catch(() => undefined)
+      const destination = audioCtx.createMediaStreamDestination()
+      const sources: MediaElementAudioSourceNode[] = []
+
+      for (const element of elements) {
+        try {
+          const source = audioCtx.createMediaElementSource(element)
+          source.connect(destination)
+          sources.push(source)
+        } catch {
+          // Skip elements that cannot be connected to Web Audio.
+        }
+      }
+
+      if (sources.length > 0) {
+        const tracks = destination.stream.getAudioTracks()
+        return {
+          tracks,
+          cleanup: () => {
+            for (const source of sources) {
+              try {
+                source.disconnect()
+              } catch {
+                // Ignore disconnect errors.
+              }
+            }
+            for (const track of tracks) track.stop()
+            void audioCtx.close().catch(() => undefined)
+          },
+        }
+      }
+      void audioCtx.close().catch(() => undefined)
+    } catch {
+      // Fall back to captureStream below.
+    }
+  }
+
+  const tracks: MediaStreamTrack[] = []
+  for (const element of elements) {
+    const capture = (
+      element as HTMLMediaElement & {
+        captureStream?: () => MediaStream
+        mozCaptureStream?: () => MediaStream
+      }
+    )
+    const fn = capture.captureStream ?? capture.mozCaptureStream
+    if (typeof fn !== 'function') continue
+    try {
+      const stream = fn.call(element)
+      const audioTrack = stream.getAudioTracks()[0]
+      if (audioTrack) {
+        tracks.push(audioTrack)
+        break
+      }
     } catch {
       // Some browsers expose captureStream only after playback starts.
     }
   }
-  return tracks
+
+  return {
+    tracks,
+    cleanup: () => {
+      for (const track of tracks) track.stop()
+    },
+  }
 }
 
 export async function exportTimeline(
@@ -45,54 +108,80 @@ export async function exportTimeline(
   if (!ctx) throw new Error('Canvas is not available')
 
   const duration = Math.max(options.duration, 0.1)
-  mediaRuntime.sync(options.clips, options.assets, 0, true, options.volume, options.muted)
+  const exportRuntime = new MediaRuntime()
+  let canvasStream: MediaStream | null = null
+  let audioMix: AudioMixHandle = { tracks: [], cleanup: () => undefined }
+  let recorder: MediaRecorder | null = null
 
-  const canvasStream = canvas.captureStream(30)
-  const audioTracks = collectCapturedAudioTracks()
-  const mixed = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks])
+  try {
+    exportRuntime.sync(options.clips, options.assets, 0, false, options.volume, options.muted)
+    audioMix = await createMixedAudioTracks(exportRuntime.getMediaElements())
+    exportRuntime.sync(options.clips, options.assets, 0, true, options.volume, options.muted)
 
-  const recorder = new MediaRecorder(mixed, { mimeType, videoBitsPerSecond: 6_000_000 })
-  const chunks: Blob[] = []
-  recorder.ondataavailable = (event) => {
-    if (event.data.size > 0) chunks.push(event.data)
-  }
+    canvasStream = canvas.captureStream(30)
+    const mixed = new MediaStream([...canvasStream.getVideoTracks(), ...audioMix.tracks])
 
-  const finished = new Promise<Blob>((resolve, reject) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }))
-    recorder.onerror = () => reject(new Error('Export recorder failed'))
-  })
+    recorder = new MediaRecorder(mixed, { mimeType, videoBitsPerSecond: 6_000_000 })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data)
+    }
 
-  recorder.start(100)
+    const finished = new Promise<Blob>((resolve, reject) => {
+      if (!recorder) return
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }))
+      recorder.onerror = () => reject(new Error('Export recorder failed'))
+    })
 
-  const started = performance.now()
-  await new Promise<void>((resolve) => {
-    const tick = (now: number) => {
-      const playhead = Math.min(duration, (now - started) / 1000)
-      mediaRuntime.sync(
-        options.clips,
-        options.assets,
-        playhead,
-        true,
-        options.volume,
-        options.muted,
-      )
-      mediaRuntime.draw(ctx, options.clips, options.assets, playhead, options.width, options.height)
-      options.onProgress(playhead / duration)
-      if (playhead < duration) {
-        requestAnimationFrame(tick)
-      } else {
-        resolve()
+    recorder.start(100)
+
+    const started = performance.now()
+    await new Promise<void>((resolve) => {
+      const tick = (now: number) => {
+        const playhead = Math.min(duration, (now - started) / 1000)
+        exportRuntime.sync(
+          options.clips,
+          options.assets,
+          playhead,
+          true,
+          options.volume,
+          options.muted,
+        )
+        exportRuntime.draw(
+          ctx,
+          options.clips,
+          options.assets,
+          playhead,
+          options.width,
+          options.height,
+        )
+        options.onProgress(playhead / duration)
+        if (playhead < duration) {
+          requestAnimationFrame(tick)
+        } else {
+          resolve()
+        }
+      }
+      requestAnimationFrame(tick)
+    })
+
+    exportRuntime.sync(options.clips, options.assets, duration, false, options.volume, options.muted)
+    recorder.stop()
+    const blob = await finished
+    const filename = `kdcut-export.${extensionForMime(mimeType)}`
+    return { blob, filename }
+  } finally {
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop()
+      } catch {
+        // Ignore stop errors during cleanup.
       }
     }
-    requestAnimationFrame(tick)
-  })
-
-  mediaRuntime.sync(options.clips, options.assets, duration, false, options.volume, options.muted)
-  recorder.stop()
-  canvasStream.getTracks().forEach((track) => track.stop())
-  const blob = await finished
-  const filename = `kdcut-export.${extensionForMime(mimeType)}`
-  return { blob, filename }
+    canvasStream?.getTracks().forEach((track) => track.stop())
+    audioMix.cleanup()
+    exportRuntime.dispose()
+  }
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {
