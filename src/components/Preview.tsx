@@ -10,6 +10,7 @@ export function Preview() {
   const clips = useProjectStore((state) => state.clips)
   const assets = useProjectStore((state) => state.assets)
   const playing = useProjectStore((state) => state.playing)
+  const playbackRate = useProjectStore((state) => state.playbackRate)
   const playhead = useProjectStore((state) => state.playhead)
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
@@ -20,8 +21,8 @@ export function Preview() {
   const setVolume = useProjectStore((state) => state.setVolume)
   const toggleMute = useProjectStore((state) => state.toggleMute)
 
-  const stateRef = useRef({ clips, assets, playing, playhead, volume, muted, width, height })
-  stateRef.current = { clips, assets, playing, playhead, volume, muted, width, height }
+  const stateRef = useRef({ clips, assets, playing, playbackRate, playhead, volume, muted, width, height })
+  stateRef.current = { clips, assets, playing, playbackRate, playhead, volume, muted, width, height }
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -38,13 +39,15 @@ export function Preview() {
       last = now
 
       if (current.playing) {
-        const next = current.playhead + dt
+        const next = current.playhead + dt * current.playbackRate
         const total = Math.max(
           current.clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0),
           1,
         )
-        if (next >= total) {
-          useProjectStore.setState({ playhead: total, playing: false })
+        if (current.playbackRate > 0 && next >= total) {
+          useProjectStore.setState({ playhead: total, playing: false, playbackRate: 1 })
+        } else if (current.playbackRate < 0 && next <= 0) {
+          useProjectStore.setState({ playhead: 0, playing: false, playbackRate: 1 })
         } else {
           useProjectStore.setState({ playhead: next })
         }
@@ -89,6 +92,11 @@ export function Preview() {
         </button>
         <div className="timecode" data-testid="timecode">
           {formatTimecode(playhead)} / {formatTimecode(duration())}
+          {playing && playbackRate !== 1 ? (
+            <span className="speed-pill" data-testid="playback-rate">
+              {playbackRate}×
+            </span>
+          ) : null}
         </div>
         <input
           type="range"

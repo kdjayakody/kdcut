@@ -56,6 +56,7 @@ interface EditorState {
   selectedClipId: string | null
   playhead: number
   playing: boolean
+  playbackRate: number
   volume: number
   muted: boolean
   pxPerSecond: number
@@ -67,6 +68,10 @@ interface EditorState {
   setPlayhead: (time: number) => void
   setPlaying: (playing: boolean) => void
   togglePlay: () => void
+  shuttleBackward: () => void
+  pausePlayback: () => void
+  shuttleForward: () => void
+  stepFrame: (frames: number) => void
   setVolume: (volume: number) => void
   toggleMute: () => void
   selectClip: (id: string | null) => void
@@ -109,6 +114,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   selectedClipId: null,
   playhead: 0,
   playing: false,
+  playbackRate: 1,
   volume: 1,
   muted: false,
   pxPerSecond: 80,
@@ -124,15 +130,47 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ playhead: clamp(snapTime(time), 0, duration) })
   },
 
-  setPlaying: (playing) => set({ playing }),
+  setPlaying: (playing) => set({ playing, playbackRate: playing ? get().playbackRate : 1 }),
 
   togglePlay: () => {
     const { playing, playhead, duration } = get()
     if (!playing && playhead >= duration() - 0.01) {
-      set({ playhead: 0, playing: true })
+      set({ playhead: 0, playing: true, playbackRate: 1 })
       return
     }
-    set({ playing: !playing })
+    set({ playing: !playing, playbackRate: 1 })
+  },
+
+  shuttleBackward: () => {
+    const { playing, playbackRate, playhead, duration } = get()
+    let nextRate = -1
+    if (playing && playbackRate < 0) {
+      nextRate = playbackRate === -1 ? -2 : -4
+    }
+    const nextPlayhead = playhead <= 0.01 ? duration() : playhead
+    set({ playing: true, playbackRate: nextRate, playhead: nextPlayhead })
+  },
+
+  pausePlayback: () => set({ playing: false, playbackRate: 1 }),
+
+  shuttleForward: () => {
+    const { playing, playbackRate, playhead, duration } = get()
+    let nextRate = 1
+    if (playing && playbackRate > 0) {
+      nextRate = playbackRate === 1 ? 2 : 4
+    }
+    const nextPlayhead = playhead >= duration() - 0.01 ? 0 : playhead
+    set({ playing: true, playbackRate: nextRate, playhead: nextPlayhead })
+  },
+
+  stepFrame: (frames) => {
+    const { playhead, duration } = get()
+    const frameDuration = 1 / 30
+    set({
+      playing: false,
+      playbackRate: 1,
+      playhead: clamp(snapTime(playhead + frames * frameDuration, 0.001), 0, duration()),
+    })
   },
 
   setVolume: (volume) => set({ volume: clamp(volume, 0, 1), muted: volume === 0 ? get().muted : false }),
