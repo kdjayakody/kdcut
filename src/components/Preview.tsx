@@ -20,10 +20,52 @@ export function Preview() {
   const setVolume = useProjectStore((state) => state.setVolume)
   const toggleMute = useProjectStore((state) => state.toggleMute)
 
-  const stateRef = useRef({ clips, assets, playing, playhead, volume, muted, width, height })
-  stateRef.current = { clips, assets, playing, playhead, volume, muted, width, height }
+  useEffect(() => {
+    if (playing) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    mediaRuntime.sync(clips, assets, playhead, false, volume, muted)
+    mediaRuntime.draw(ctx, clips, assets, playhead, width, height)
+
+    const redraw = () => {
+      const latest = useProjectStore.getState()
+      mediaRuntime.draw(
+        ctx,
+        latest.clips,
+        latest.assets,
+        latest.playhead,
+        latest.width,
+        latest.height,
+      )
+    }
+
+    const elements = mediaRuntime.getMediaElements()
+    const images = mediaRuntime.getImageElements()
+    for (const el of elements) {
+      el.addEventListener('seeked', redraw)
+      el.addEventListener('loadeddata', redraw)
+      el.addEventListener('canplay', redraw)
+    }
+    for (const image of images) {
+      image.addEventListener('load', redraw)
+    }
+    return () => {
+      for (const el of elements) {
+        el.removeEventListener('seeked', redraw)
+        el.removeEventListener('loadeddata', redraw)
+        el.removeEventListener('canplay', redraw)
+      }
+      for (const image of images) {
+        image.removeEventListener('load', redraw)
+      }
+    }
+  }, [playing, clips, assets, playhead, volume, muted, width, height])
 
   useEffect(() => {
+    if (!playing) return
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -33,10 +75,10 @@ export function Preview() {
     let last = performance.now()
 
     const tick = (now: number) => {
-      const current = stateRef.current
-      const dt = (now - last) / 1000
+      const dt = Math.min((now - last) / 1000, 0.1)
       last = now
 
+      const current = useProjectStore.getState()
       if (current.playing) {
         const next = current.playhead + dt
         const total = Math.max(
@@ -60,12 +102,14 @@ export function Preview() {
         latest.muted,
       )
       mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height)
-      frame = requestAnimationFrame(tick)
+      if (latest.playing) {
+        frame = requestAnimationFrame(tick)
+      }
     }
 
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [])
+  }, [playing])
 
   return (
     <section className="preview-column">
