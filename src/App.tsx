@@ -12,6 +12,8 @@ export default function App() {
   const persist = useProjectStore((state) => state.persist)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const togglePlay = useProjectStore((state) => state.togglePlay)
+  const undo = useProjectStore((state) => state.undo)
+  const redo = useProjectStore((state) => state.redo)
 
   useEffect(() => {
     void hydrate()
@@ -21,6 +23,20 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) {
+          redo()
+        } else {
+          undo()
+        }
+        return
+      }
+      if (event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        redo()
+        return
+      }
       if (event.code === 'Space') {
         event.preventDefault()
         togglePlay()
@@ -31,7 +47,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deleteSelected, togglePlay])
+  }, [deleteSelected, redo, togglePlay, undo])
 
   useEffect(() => {
     const id = window.setInterval(() => persist(), 1500)
