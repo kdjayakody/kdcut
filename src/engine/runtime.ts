@@ -16,30 +16,74 @@ function containRect(
   return { x: (dstW - w) / 2, y: (dstH - h) / 2, w, h }
 }
 
+function disposeMediaElement(el: HTMLMediaElement): void {
+  el.pause()
+  el.removeAttribute('src')
+  el.load()
+}
+
 export class MediaRuntime {
   private videos = new Map<string, HTMLVideoElement>()
   private audios = new Map<string, HTMLAudioElement>()
   private images = new Map<string, HTMLImageElement>()
 
-  ensureAsset(asset: MediaAsset): void {
-    if (asset.kind === 'video' && !this.videos.has(asset.id)) {
-      const video = document.createElement('video')
-      video.src = asset.objectUrl
-      video.playsInline = true
-      video.preload = 'auto'
-      video.crossOrigin = 'anonymous'
-      this.videos.set(asset.id, video)
+  private ensureClipMedia(clip: TimelineClip, asset: MediaAsset): void {
+    if (asset.kind === 'video') {
+      const existing = this.videos.get(clip.id)
+      if (!existing || existing.src !== asset.objectUrl) {
+        if (existing) disposeMediaElement(existing)
+        const video = document.createElement('video')
+        video.src = asset.objectUrl
+        video.playsInline = true
+        video.preload = 'auto'
+        video.crossOrigin = 'anonymous'
+        this.videos.set(clip.id, video)
+      }
+      return
     }
-    if (asset.kind === 'audio' && !this.audios.has(asset.id)) {
-      const audio = document.createElement('audio')
-      audio.src = asset.objectUrl
-      audio.preload = 'auto'
-      this.audios.set(asset.id, audio)
+
+    if (asset.kind === 'audio') {
+      const existing = this.audios.get(clip.id)
+      if (!existing || existing.src !== asset.objectUrl) {
+        if (existing) disposeMediaElement(existing)
+        const audio = document.createElement('audio')
+        audio.src = asset.objectUrl
+        audio.preload = 'auto'
+        this.audios.set(clip.id, audio)
+      }
+      return
     }
-    if (asset.kind === 'image' && !this.images.has(asset.id)) {
-      const image = new Image()
-      image.src = asset.objectUrl
-      this.images.set(asset.id, image)
+
+    if (asset.kind === 'image') {
+      const existing = this.images.get(asset.id)
+      if (!existing || existing.src !== asset.objectUrl) {
+        const image = new Image()
+        image.src = asset.objectUrl
+        this.images.set(asset.id, image)
+      }
+    }
+  }
+
+  private pruneRemoved(clips: TimelineClip[], assets: MediaAsset[]): void {
+    const clipIds = new Set(clips.map((clip) => clip.id))
+    for (const [id, video] of this.videos) {
+      if (!clipIds.has(id)) {
+        disposeMediaElement(video)
+        this.videos.delete(id)
+      }
+    }
+    for (const [id, audio] of this.audios) {
+      if (!clipIds.has(id)) {
+        disposeMediaElement(audio)
+        this.audios.delete(id)
+      }
+    }
+
+    const assetIds = new Set(assets.map((asset) => asset.id))
+    for (const id of this.images.keys()) {
+      if (!assetIds.has(id)) {
+        this.images.delete(id)
+      }
     }
   }
 
@@ -52,7 +96,7 @@ export class MediaRuntime {
     muted: boolean,
   ): void {
     const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
-    for (const asset of assets) this.ensureAsset(asset)
+    this.pruneRemoved(clips, assets)
 
     const activeMedia = new Set<string>()
 
@@ -60,16 +104,19 @@ export class MediaRuntime {
       if (!clip.assetId) continue
       const asset = assetMap.get(clip.assetId)
       if (!asset) continue
+
+      this.ensureClipMedia(clip, asset)
+
       const localTime = clip.trimIn + (playhead - clip.start)
       const active = playhead >= clip.start && playhead < clip.start + clip.duration
       const volume = muted ? 0 : masterVolume * clip.volume
 
       if (asset.kind === 'video') {
-        const video = this.videos.get(asset.id)
+        const video = this.videos.get(clip.id)
         if (!video) continue
         video.volume = Math.max(0, Math.min(1, volume))
         if (active) {
-          activeMedia.add(`v:${asset.id}`)
+          activeMedia.add(`v:${clip.id}`)
           if (Math.abs(video.currentTime - localTime) > 0.18) {
             try {
               video.currentTime = Math.max(0, localTime)
@@ -85,11 +132,11 @@ export class MediaRuntime {
       }
 
       if (asset.kind === 'audio') {
-        const audio = this.audios.get(asset.id)
+        const audio = this.audios.get(clip.id)
         if (!audio) continue
         audio.volume = Math.max(0, Math.min(1, volume))
         if (active) {
-          activeMedia.add(`a:${asset.id}`)
+          activeMedia.add(`a:${clip.id}`)
           if (Math.abs(audio.currentTime - localTime) > 0.18) {
             try {
               audio.currentTime = Math.max(0, localTime)
@@ -147,7 +194,7 @@ export class MediaRuntime {
       }
 
       if (clip.kind === 'video') {
-        const video = this.videos.get(asset.id)
+        const video = this.videos.get(clip.id)
         if (video && video.readyState >= 2 && video.videoWidth > 0) {
           const rect = containRect(video.videoWidth, video.videoHeight, width, height)
           ctx.drawImage(video, rect.x, rect.y, rect.w, rect.h)
@@ -175,6 +222,10 @@ export class MediaRuntime {
       const fontSize = clip.fontSize ?? 48
       const x = (clip.x ?? 0.5) * width
       const y = (clip.y ?? 0.82) * height
+      const lines = text.split('\n')
+      const lineHeight = fontSize * 1.2
+      const startY = y - ((lines.length - 1) * lineHeight) / 2
+
       ctx.save()
       ctx.globalAlpha = clip.opacity
       ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, sans-serif`
@@ -182,9 +233,13 @@ export class MediaRuntime {
       ctx.textBaseline = 'middle'
       ctx.lineWidth = Math.max(4, fontSize / 12)
       ctx.strokeStyle = 'rgba(0,0,0,0.65)'
-      ctx.strokeText(text, x, y)
       ctx.fillStyle = clip.color ?? '#ffffff'
-      ctx.fillText(text, x, y)
+
+      for (let i = 0; i < lines.length; i += 1) {
+        const lineY = startY + i * lineHeight
+        ctx.strokeText(lines[i], x, lineY)
+        ctx.fillText(lines[i], x, lineY)
+      }
       ctx.restore()
     }
   }
@@ -195,14 +250,10 @@ export class MediaRuntime {
 
   dispose(): void {
     for (const video of this.videos.values()) {
-      video.pause()
-      video.removeAttribute('src')
-      video.load()
+      disposeMediaElement(video)
     }
     for (const audio of this.audios.values()) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
+      disposeMediaElement(audio)
     }
     this.videos.clear()
     this.audios.clear()

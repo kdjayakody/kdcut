@@ -10,7 +10,8 @@ import {
 } from '../lib/persist'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
-import { clearMediaBlobs } from '../lib/idb'
+import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
+import { mediaRuntime } from '../engine/runtime'
 import {
   DEFAULT_IMAGE_DURATION,
   MIN_CLIP_DURATION,
@@ -145,8 +146,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const list = Array.from(files)
     if (list.length === 0) return
     set({ busyLabel: 'Importing media…', statusMessage: null })
+    const imported: MediaAsset[] = []
     try {
-      const imported: MediaAsset[] = []
       for (const file of list) {
         imported.push(await importMediaFile(file))
       }
@@ -156,6 +157,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       }
       set({ statusMessage: `Imported ${imported.length} file${imported.length === 1 ? '' : 's'}` })
     } catch (error) {
+      for (const asset of imported) {
+        URL.revokeObjectURL(asset.objectUrl)
+        await deleteMediaBlob(asset.id).catch(() => undefined)
+      }
       const message = error instanceof Error ? error.message : 'Import failed'
       set({ statusMessage: message })
     } finally {
@@ -420,6 +425,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   resetProject: async () => {
+    mediaRuntime.dispose()
     for (const asset of get().assets) {
       URL.revokeObjectURL(asset.objectUrl)
     }

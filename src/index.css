@@ -389,19 +389,6 @@ button {
   border-top: 8px solid #ff6b4a;
 }
 
-.status-bar {
-  position: absolute;
-  left: 276px;
-  bottom: 260px;
-  background: rgba(18, 21, 29, 0.92);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 8px 10px;
-  font-size: 12px;
-  color: var(--muted);
-  max-width: 420px;
-}
-
 .progress {
   height: 8px;
   background: #1b2130;

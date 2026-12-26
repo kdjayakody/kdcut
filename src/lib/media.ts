@@ -3,8 +3,17 @@ import { saveMediaBlob } from './idb'
 import { detectKind } from './mime'
 import { DEFAULT_IMAGE_DURATION, type MediaAsset, type MediaKind } from '../types'
 
-function waitForEvent(target: EventTarget, event: string, errorEvent = 'error'): Promise<void> {
+function waitForEvent(
+  target: EventTarget,
+  event: string,
+  errorEvent = 'error',
+  timeoutMs = 15_000,
+): Promise<void> {
   return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      cleanup()
+      reject(new Error(`Timed out loading media (${event})`))
+    }, timeoutMs)
     const onSuccess = () => {
       cleanup()
       resolve()
@@ -14,6 +23,7 @@ function waitForEvent(target: EventTarget, event: string, errorEvent = 'error'):
       reject(new Error(`Failed to load media (${event})`))
     }
     const cleanup = () => {
+      window.clearTimeout(timer)
       target.removeEventListener(event, onSuccess)
       target.removeEventListener(errorEvent, onError)
     }
@@ -59,17 +69,27 @@ async function probeVideo(url: string): Promise<{ duration: number; width: numbe
   video.muted = true
   video.playsInline = true
   video.src = url
-  await waitForEvent(video, 'loadedmetadata')
-  const duration = await resolveMediaDuration(video)
-  return { duration, width: video.videoWidth, height: video.videoHeight }
+  try {
+    await waitForEvent(video, 'loadedmetadata')
+    const duration = await resolveMediaDuration(video)
+    return { duration, width: video.videoWidth, height: video.videoHeight }
+  } finally {
+    video.removeAttribute('src')
+    video.load()
+  }
 }
 
 async function probeAudio(url: string): Promise<{ duration: number }> {
   const audio = document.createElement('audio')
   audio.preload = 'auto'
   audio.src = url
-  await waitForEvent(audio, 'loadedmetadata')
-  return { duration: await resolveMediaDuration(audio) }
+  try {
+    await waitForEvent(audio, 'loadedmetadata')
+    return { duration: await resolveMediaDuration(audio) }
+  } finally {
+    audio.removeAttribute('src')
+    audio.load()
+  }
 }
 
 async function probeImage(url: string): Promise<{ width: number; height: number }> {
