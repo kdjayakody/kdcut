@@ -223,14 +223,46 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set((state) => ({
       clips: state.clips.map((clip) => {
         if (clip.id !== id) return clip
-        const next = { ...clip, ...patch }
+        const asset = clip.assetId ? state.assets.find((item) => item.id === clip.assetId) : undefined
+        const sourceDuration =
+          clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated'
+            ? Number.POSITIVE_INFINITY
+            : (asset?.duration ?? clip.trimOut)
+
+        const next: TimelineClip = { ...clip, ...patch }
+
+        if (patch.start !== undefined) {
+          next.start = Number.isFinite(patch.start) ? Math.max(0, patch.start) : clip.start
+        }
+        if (patch.volume !== undefined) {
+          next.volume = Number.isFinite(patch.volume) ? clamp(patch.volume, 0, 1) : clip.volume
+        }
+        if (patch.opacity !== undefined) {
+          next.opacity = Number.isFinite(patch.opacity) ? clamp(patch.opacity, 0, 1) : clip.opacity
+        }
+        if (patch.fontSize !== undefined) {
+          next.fontSize = Number.isFinite(patch.fontSize)
+            ? clamp(patch.fontSize, 12, 160)
+            : clip.fontSize
+        }
+        if (patch.x !== undefined) {
+          next.x = Number.isFinite(patch.x) ? clamp(patch.x, 0, 1) : clip.x
+        }
+        if (patch.y !== undefined) {
+          next.y = Number.isFinite(patch.y) ? clamp(patch.y, 0, 1) : clip.y
+        }
         if (patch.duration !== undefined) {
-          next.duration = Math.max(MIN_CLIP_DURATION, patch.duration)
+          const validDuration = Number.isFinite(patch.duration) ? patch.duration : clip.duration
+          const maxDuration = Math.max(MIN_CLIP_DURATION, sourceDuration - next.trimIn)
+          next.duration = clamp(validDuration, MIN_CLIP_DURATION, maxDuration)
           next.trimOut = next.trimIn + next.duration
         }
         if (patch.trimIn !== undefined || patch.trimOut !== undefined) {
-          next.trimIn = Math.max(0, next.trimIn)
-          next.trimOut = Math.max(next.trimIn + MIN_CLIP_DURATION, next.trimOut)
+          const rawIn = Number.isFinite(next.trimIn) ? next.trimIn : clip.trimIn
+          const rawOut = Number.isFinite(next.trimOut) ? next.trimOut : clip.trimOut
+          const maxTrimIn = Math.max(0, sourceDuration - MIN_CLIP_DURATION)
+          next.trimIn = clamp(rawIn, 0, maxTrimIn)
+          next.trimOut = clamp(rawOut, next.trimIn + MIN_CLIP_DURATION, sourceDuration)
           next.duration = next.trimOut - next.trimIn
         }
         return next
@@ -310,11 +342,14 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   deleteSelected: () => {
-    const { selectedClipId, clips } = get()
+    const { selectedClipId, clips, playhead } = get()
     if (!selectedClipId) return
+    const nextClips = clips.filter((clip) => clip.id !== selectedClipId)
+    const nextDuration = Math.max(timelineDuration(nextClips), 1)
     set({
-      clips: clips.filter((clip) => clip.id !== selectedClipId),
+      clips: nextClips,
       selectedClipId: null,
+      playhead: clamp(playhead, 0, nextDuration),
     })
     get().persist()
   },
