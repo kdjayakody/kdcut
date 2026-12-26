@@ -83,7 +83,11 @@ export function MediaBin() {
                   {asset.kind} · {formatDuration(asset.duration)}
                 </div>
               </div>
-              <button className="btn" onClick={() => addAssetToTimeline(asset.id)}>
+              <button
+                className="btn"
+                aria-label={`Add ${asset.name} to timeline`}
+                onClick={() => addAssetToTimeline(asset.id)}
+              >
                 Add
               </button>
             </div>
