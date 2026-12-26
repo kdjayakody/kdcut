@@ -248,6 +248,10 @@ export class MediaRuntime {
     return [...this.videos.values(), ...this.audios.values()]
   }
 
+  getImageElements(): HTMLImageElement[] {
+    return [...this.images.values()]
+  }
+
   dispose(): void {
     for (const video of this.videos.values()) {
       disposeMediaElement(video)

@@ -43,14 +43,23 @@ export function Preview() {
     }
 
     const elements = mediaRuntime.getMediaElements()
+    const images = mediaRuntime.getImageElements()
     for (const el of elements) {
-      el.addEventListener('seeked', redraw, { once: true })
-      el.addEventListener('loadeddata', redraw, { once: true })
+      el.addEventListener('seeked', redraw)
+      el.addEventListener('loadeddata', redraw)
+      el.addEventListener('canplay', redraw)
+    }
+    for (const image of images) {
+      image.addEventListener('load', redraw)
     }
     return () => {
       for (const el of elements) {
         el.removeEventListener('seeked', redraw)
         el.removeEventListener('loadeddata', redraw)
+        el.removeEventListener('canplay', redraw)
+      }
+      for (const image of images) {
+        image.removeEventListener('load', redraw)
       }
     }
   }, [playing, clips, assets, playhead, volume, muted, width, height])
