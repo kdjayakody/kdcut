@@ -5,6 +5,7 @@ import { useProjectStore } from '../store/projectStore'
 
 export function MediaBin() {
   const assets = useProjectStore((state) => state.assets)
+  const clips = useProjectStore((state) => state.clips)
   const importFiles = useProjectStore((state) => state.importFiles)
   const addAssetToTimeline = useProjectStore((state) => state.addAssetToTimeline)
   const loadSampleProject = useProjectStore((state) => state.loadSampleProject)
@@ -21,7 +22,11 @@ export function MediaBin() {
           event.preventDefault()
           setDragging(true)
         }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setDragging(false)
+          }
+        }}
         onDrop={(event) => {
           event.preventDefault()
           setDragging(false)
@@ -36,7 +41,17 @@ export function MediaBin() {
           <button
             className="btn btn-primary"
             data-testid="load-sample"
-            onClick={() => void loadSampleProject()}
+            onClick={() => {
+              if (
+                (assets.length > 0 || clips.length > 0) &&
+                !window.confirm(
+                  'Replace your current project with the sample project? Your current timeline and local media will be cleared.',
+                )
+              ) {
+                return
+              }
+              void loadSampleProject()
+            }}
             disabled={Boolean(busyLabel)}
           >
             Load Sample Project
