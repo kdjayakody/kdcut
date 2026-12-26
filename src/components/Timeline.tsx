@@ -83,7 +83,7 @@ export function Timeline() {
           data-testid="zoom-fit"
           onClick={() => {
             const visible = (scrollRef.current?.clientWidth ?? 800) - 148 - 32
-            setPxPerSecond(visible / Math.max(duration(), 1))
+            setPxPerSecond(visible / totalDuration)
           }}
         >
           Fit
