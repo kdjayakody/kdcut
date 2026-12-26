@@ -25,8 +25,13 @@ export function Timeline() {
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
-
   const scrollRef = useRef<HTMLDivElement>(null)
+  const canUndo = useProjectStore((state) => state.past.length > 0)
+  const canRedo = useProjectStore((state) => state.future.length > 0)
+  const undo = useProjectStore((state) => state.undo)
+  const redo = useProjectStore((state) => state.redo)
+  const commitHistorySnapshot = useProjectStore((state) => state.commitHistorySnapshot)
+
   const totalDuration = useMemo(
     () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
     [clips],
@@ -38,6 +43,8 @@ export function Timeline() {
     originX: number
     originStart: number
     originEnd: number
+    beforeClips: TimelineClip[]
+    changed: boolean
   } | null>(null)
 
   const tickStep = pxPerSecond < 30 ? 5 : pxPerSecond < 50 ? 2 : 1
@@ -67,6 +74,24 @@ export function Timeline() {
   return (
     <section className="timeline">
       <div className="timeline-toolbar">
+        <button
+          className="btn"
+          data-testid="undo-button"
+          onClick={undo}
+          disabled={!canUndo}
+          title="Undo (Ctrl/Cmd+Z)"
+        >
+          Undo
+        </button>
+        <button
+          className="btn"
+          data-testid="redo-button"
+          onClick={redo}
+          disabled={!canRedo}
+          title="Redo (Ctrl/Cmd+Shift+Z)"
+        >
+          Redo
+        </button>
         <button className="btn" data-testid="split-clip" onClick={splitSelected}>
           Split at playhead
         </button>
@@ -76,29 +101,42 @@ export function Timeline() {
         <button className="btn" data-testid="add-text" onClick={addTextOverlay}>
           Add Text Overlay
         </button>
-        <div className="zoom-controls">
-          <label className="zoom-label">
-            Zoom
-            <input
-              type="range"
-              min={20}
-              max={240}
-              step={5}
-              value={Math.round(pxPerSecond)}
-              onChange={(event) => setPxPerSecond(Number(event.target.value))}
-              aria-label="Timeline zoom"
-              data-testid="timeline-zoom"
-            />
-          </label>
-          <button
-            className="btn"
-            data-testid="fit-timeline"
-            onClick={fitToScreen}
-            title="Fit timeline to screen"
-          >
-            Fit
-          </button>
-        </div>
+        <button
+          className="btn"
+          data-testid="zoom-out"
+          onClick={() => setPxPerSecond(pxPerSecond / 1.25)}
+          aria-label="Zoom timeline out"
+        >
+          −
+        </button>
+        <button
+          className="btn"
+          data-testid="zoom-in"
+          onClick={() => setPxPerSecond(pxPerSecond * 1.25)}
+          aria-label="Zoom timeline in"
+        >
+          +
+        </button>
+        <label className="zoom-label">
+          Zoom
+          <input
+            type="range"
+            min={20}
+            max={240}
+            step="any"
+            value={pxPerSecond}
+            onChange={(event) => setPxPerSecond(Number(event.target.value))}
+            aria-label="Timeline zoom"
+            data-testid="timeline-zoom"
+          />
+        </label>
+        <button
+          className="btn"
+          data-testid="zoom-fit"
+          onClick={fitToScreen}
+        >
+          Fit
+        </button>
         <span style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 'auto' }}>
           Drag clips to move • drag edges to trim
         </span>
@@ -177,6 +215,8 @@ export function Timeline() {
                           originX: event.clientX,
                           originStart: clip.start,
                           originEnd: clip.start + clip.duration,
+                          beforeClips: clips.map((item) => ({ ...item })),
+                          changed: false,
                         }
                         event.currentTarget.setPointerCapture(event.pointerId)
                       }}
@@ -184,6 +224,9 @@ export function Timeline() {
                         const drag = dragRef.current
                         if (!drag || drag.clipId !== clip.id) return
                         const delta = (event.clientX - drag.originX) / pxPerSecond
+                        if (Math.abs(delta) > 0.001) {
+                          drag.changed = true
+                        }
                         if (drag.mode === 'move') {
                           moveClip(clip.id, drag.originStart + delta)
                         } else if (drag.mode === 'start') {
@@ -193,7 +236,19 @@ export function Timeline() {
                         }
                       }}
                       onPointerUp={() => {
+                        const drag = dragRef.current
                         dragRef.current = null
+                        if (drag?.changed) {
+                          commitHistorySnapshot(drag.beforeClips)
+                        }
+                        persist()
+                      }}
+                      onPointerCancel={() => {
+                        const drag = dragRef.current
+                        dragRef.current = null
+                        if (drag?.changed) {
+                          commitHistorySnapshot(drag.beforeClips)
+                        }
                         persist()
                       }}
                     >

@@ -84,7 +84,14 @@ export function Inspector() {
                     data-testid="text-content"
                     rows={3}
                     value={clip.text ?? ''}
-                    onChange={(event) => updateClip(clip.id, { text: event.target.value, name: event.target.value })}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      const firstLine = value.trim().split('\n')[0]
+                      updateClip(clip.id, {
+                        text: value,
+                        name: firstLine || 'Text overlay',
+                      })
+                    }}
                   />
                 </label>
                 <label className="field">
