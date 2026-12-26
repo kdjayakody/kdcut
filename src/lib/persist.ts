@@ -4,11 +4,20 @@ import type { MediaAsset, ProjectSnapshot } from '../types'
 const STORAGE_KEY = 'kdcut.project.v1'
 
 export function saveProjectSnapshot(snapshot: ProjectSnapshot): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
 }
 
 export function loadProjectSnapshot(): ProjectSnapshot | null {
-  const raw = localStorage.getItem(STORAGE_KEY)
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as ProjectSnapshot
@@ -20,20 +29,25 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
 }
 
 export function clearProjectSnapshot(): void {
-  localStorage.removeItem(STORAGE_KEY)
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Ignore storage access errors.
+  }
 }
 
 export async function rehydrateAssets(
   assets: ProjectSnapshot['assets'],
 ): Promise<MediaAsset[]> {
-  const restored: MediaAsset[] = []
-  for (const asset of assets) {
-    const stored = await loadMediaBlob(asset.id)
-    if (!stored) continue
-    restored.push({
-      ...asset,
-      objectUrl: URL.createObjectURL(stored.blob),
-    })
-  }
-  return restored
+  const loaded = await Promise.all(
+    assets.map(async (asset) => {
+      const stored = await loadMediaBlob(asset.id)
+      if (!stored) return null
+      return {
+        ...asset,
+        objectUrl: URL.createObjectURL(stored.blob),
+      }
+    }),
+  )
+  return loaded.filter((asset): asset is MediaAsset => asset !== null)
 }

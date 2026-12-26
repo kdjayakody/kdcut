@@ -9,7 +9,6 @@ import { useProjectStore } from './store/projectStore'
 export default function App() {
   const hydrate = useProjectStore((state) => state.hydrate)
   const hydrated = useProjectStore((state) => state.hydrated)
-  const persist = useProjectStore((state) => state.persist)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const togglePlay = useProjectStore((state) => state.togglePlay)
 
@@ -20,23 +19,23 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return
+      const tag = target?.tagName ?? ''
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target.isContentEditable)) {
+        return
+      }
       if (event.code === 'Space') {
+        if (tag === 'BUTTON') return
         event.preventDefault()
         togglePlay()
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (tag === 'BUTTON') return
         deleteSelected()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [deleteSelected, togglePlay])
-
-  useEffect(() => {
-    const id = window.setInterval(() => persist(), 1500)
-    return () => window.clearInterval(id)
-  }, [persist])
 
   if (!hydrated) {
     return (

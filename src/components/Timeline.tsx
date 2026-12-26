@@ -25,6 +25,8 @@ export function Timeline() {
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
+  const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const laneWidth = Math.max(duration() * pxPerSecond + 240, 800)
   const dragRef = useRef<{
@@ -57,11 +59,37 @@ export function Timeline() {
         <button className="btn" data-testid="add-text" onClick={addTextOverlay}>
           Add Text Overlay
         </button>
+        <button
+          className="btn"
+          data-testid="zoom-out"
+          onClick={() => setPxPerSecond(pxPerSecond / 1.25)}
+          aria-label="Zoom timeline out"
+        >
+          −
+        </button>
+        <button
+          className="btn"
+          data-testid="zoom-in"
+          onClick={() => setPxPerSecond(pxPerSecond * 1.25)}
+          aria-label="Zoom timeline in"
+        >
+          +
+        </button>
+        <button
+          className="btn"
+          data-testid="zoom-fit"
+          onClick={() => {
+            const visible = (scrollRef.current?.clientWidth ?? 800) - 148 - 32
+            setPxPerSecond(visible / Math.max(duration(), 1))
+          }}
+        >
+          Fit
+        </button>
         <span style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 'auto' }}>
           Drag clips to move • drag edges to trim
         </span>
       </div>
-      <div className="timeline-scroll">
+      <div className="timeline-scroll" ref={scrollRef}>
         <div className="timeline-inner" style={{ width: laneWidth + 148 }}>
           <div
             className="playhead"
