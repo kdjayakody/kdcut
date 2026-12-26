@@ -196,20 +196,26 @@ button {
 
 .preview-column {
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #090b10;
 }
 
 .preview-stage {
+  container-type: size;
   display: grid;
   place-items: center;
-  padding: 18px;
+  padding: 12px 18px;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .preview-frame {
-  width: min(100%, 960px);
+  width: min(100cqw, 960px, calc(100cqh * 16 / 9));
+  max-height: 100%;
   aspect-ratio: 16 / 9;
   background: #000;
   border-radius: 16px;
