@@ -322,19 +322,28 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   loadSampleProject: async () => {
     set({ busyLabel: 'Building sample project…', playing: false, statusMessage: null })
     try {
-      await get().resetProject()
       const audioBlob = generateToneWav(5)
+
+      let videoBlob: Blob | null = null
+      try {
+        videoBlob = await generateSampleVideoBlob(5)
+      } catch {
+        videoBlob = null
+      }
+
+      await get().resetProject()
       const audioAsset = await importMediaBlob(audioBlob, 'sample-tone.wav', 'audio')
 
       let videoAsset: MediaAsset | null = null
-      try {
-        const videoBlob = await generateSampleVideoBlob(5)
-        videoAsset = await importMediaBlob(videoBlob, 'sample-demo.webm', 'video')
-        if (videoAsset.duration < 1) {
-          videoAsset = { ...videoAsset, duration: 5 }
+      if (videoBlob) {
+        try {
+          videoAsset = await importMediaBlob(videoBlob, 'sample-demo.webm', 'video')
+          if (videoAsset.duration < 1) {
+            videoAsset = { ...videoAsset, duration: 5 }
+          }
+        } catch {
+          videoAsset = null
         }
-      } catch {
-        videoAsset = null
       }
 
       const clips: TimelineClip[] = []
