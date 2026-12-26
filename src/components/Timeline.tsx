@@ -14,8 +14,8 @@ export function Timeline() {
   const clips = useProjectStore((state) => state.clips)
   const playhead = useProjectStore((state) => state.playhead)
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
+  const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
-  const duration = useProjectStore((state) => state.duration)
   const selectClip = useProjectStore((state) => state.selectClip)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
@@ -26,7 +26,12 @@ export function Timeline() {
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
 
-  const laneWidth = Math.max(duration() * pxPerSecond + 240, 800)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const totalDuration = useMemo(
+    () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
+    [clips],
+  )
+  const laneWidth = Math.max(totalDuration * pxPerSecond + 240, 800)
   const dragRef = useRef<{
     clipId: string
     mode: 'move' | 'start' | 'end'
@@ -35,10 +40,24 @@ export function Timeline() {
     originEnd: number
   } | null>(null)
 
+  const tickStep = pxPerSecond < 30 ? 5 : pxPerSecond < 50 ? 2 : 1
   const ticks = useMemo(() => {
-    const total = Math.ceil(duration() + 4)
-    return Array.from({ length: total + 1 }, (_, index) => index)
-  }, [duration, clips])
+    const total = Math.ceil(totalDuration + 4)
+    const values: number[] = []
+    for (let t = 0; t <= total; t += tickStep) {
+      values.push(t)
+    }
+    return values
+  }, [totalDuration, tickStep])
+
+  const fitToScreen = () => {
+    const containerWidth = scrollRef.current?.clientWidth ?? 800
+    const available = Math.max(200, containerWidth - 148 - 32)
+    setPxPerSecond(available / totalDuration)
+    if (scrollRef.current) {
+      scrollRef.current.scrollLeft = 0
+    }
+  }
 
   const timeFromEvent = (event: ReactPointerEvent | PointerEvent, lane: HTMLElement) => {
     const rect = lane.getBoundingClientRect()
@@ -57,11 +76,34 @@ export function Timeline() {
         <button className="btn" data-testid="add-text" onClick={addTextOverlay}>
           Add Text Overlay
         </button>
+        <div className="zoom-controls">
+          <label className="zoom-label">
+            Zoom
+            <input
+              type="range"
+              min={20}
+              max={240}
+              step={5}
+              value={Math.round(pxPerSecond)}
+              onChange={(event) => setPxPerSecond(Number(event.target.value))}
+              aria-label="Timeline zoom"
+              data-testid="timeline-zoom"
+            />
+          </label>
+          <button
+            className="btn"
+            data-testid="fit-timeline"
+            onClick={fitToScreen}
+            title="Fit timeline to screen"
+          >
+            Fit
+          </button>
+        </div>
         <span style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 'auto' }}>
           Drag clips to move • drag edges to trim
         </span>
       </div>
-      <div className="timeline-scroll">
+      <div className="timeline-scroll" ref={scrollRef}>
         <div className="timeline-inner" style={{ width: laneWidth + 148 }}>
           <div
             className="playhead"
@@ -98,6 +140,9 @@ export function Timeline() {
               <div
                 className="track-lane"
                 data-track={track.kind}
+                style={{
+                  backgroundImage: `repeating-linear-gradient(90deg, transparent, transparent ${Math.max(1, pxPerSecond - 1)}px, rgba(255, 255, 255, 0.04) ${pxPerSecond}px)`,
+                }}
                 onPointerDown={(event) => {
                   if (event.target !== event.currentTarget) return
                   selectClip(null)

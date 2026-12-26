@@ -281,6 +281,27 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+.zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.zoom-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.zoom-label input {
+  width: 110px;
+}
+
 .timeline-scroll {
   overflow: auto;
   position: relative;
