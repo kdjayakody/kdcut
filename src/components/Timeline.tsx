@@ -15,7 +15,6 @@ export function Timeline() {
   const playhead = useProjectStore((state) => state.playhead)
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
-  const duration = useProjectStore((state) => state.duration)
   const selectClip = useProjectStore((state) => state.selectClip)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
@@ -25,13 +24,19 @@ export function Timeline() {
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
+  const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const canUndo = useProjectStore((state) => state.past.length > 0)
   const canRedo = useProjectStore((state) => state.future.length > 0)
   const undo = useProjectStore((state) => state.undo)
   const redo = useProjectStore((state) => state.redo)
   const commitHistorySnapshot = useProjectStore((state) => state.commitHistorySnapshot)
 
-  const laneWidth = Math.max(duration() * pxPerSecond + 240, 800)
+  const totalDuration = useMemo(
+    () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
+    [clips],
+  )
+  const laneWidth = Math.max(totalDuration * pxPerSecond + 240, 800)
   const dragRef = useRef<{
     clipId: string
     mode: 'move' | 'start' | 'end'
@@ -43,9 +48,9 @@ export function Timeline() {
   } | null>(null)
 
   const ticks = useMemo(() => {
-    const total = Math.ceil(duration() + 4)
+    const total = Math.ceil(totalDuration + 4)
     return Array.from({ length: total + 1 }, (_, index) => index)
-  }, [duration, clips])
+  }, [totalDuration])
 
   const timeFromEvent = (event: ReactPointerEvent | PointerEvent, lane: HTMLElement) => {
     const rect = lane.getBoundingClientRect()
@@ -82,11 +87,37 @@ export function Timeline() {
         <button className="btn" data-testid="add-text" onClick={addTextOverlay}>
           Add Text Overlay
         </button>
+        <button
+          className="btn"
+          data-testid="zoom-out"
+          onClick={() => setPxPerSecond(pxPerSecond / 1.25)}
+          aria-label="Zoom timeline out"
+        >
+          −
+        </button>
+        <button
+          className="btn"
+          data-testid="zoom-in"
+          onClick={() => setPxPerSecond(pxPerSecond * 1.25)}
+          aria-label="Zoom timeline in"
+        >
+          +
+        </button>
+        <button
+          className="btn"
+          data-testid="zoom-fit"
+          onClick={() => {
+            const visible = (scrollRef.current?.clientWidth ?? 800) - 148 - 32
+            setPxPerSecond(visible / totalDuration)
+          }}
+        >
+          Fit
+        </button>
         <span style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 'auto' }}>
           Drag clips to move • drag edges to trim
         </span>
       </div>
-      <div className="timeline-scroll">
+      <div className="timeline-scroll" ref={scrollRef}>
         <div className="timeline-inner" style={{ width: laneWidth + 148 }}>
           <div
             className="playhead"
