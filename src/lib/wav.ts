@@ -1,6 +1,6 @@
 export function generateToneWav(durationSec: number, frequency = 196): Blob {
   const sampleRate = 44100
-  const samples = Math.max(1, Math.floor(durationSec * sampleRate))
+  const samples = Math.max(1, Math.round(durationSec * sampleRate))
   const buffer = new ArrayBuffer(44 + samples * 2)
   const view = new DataView(buffer)
 

@@ -15,11 +15,10 @@ export function formatTimecode(seconds: number, fps = 30): string {
 }
 
 export function formatDuration(seconds: number): string {
-  const safe = Math.max(0, seconds)
-  const m = Math.floor(safe / 60)
-  const s = Math.floor(safe % 60)
-  const ms = Math.floor((safe % 1) * 10)
-  return `${m}:${s.toString().padStart(2, '0')}.${ms}`
+  const tenths = Math.floor(Math.max(0, seconds) * 10)
+  const m = Math.floor(tenths / 600)
+  const s = Math.floor(tenths / 10) % 60
+  return `${m}:${s.toString().padStart(2, '0')}.${tenths % 10}`
 }
 
 export function snapTime(seconds: number, step = 0.01): number {

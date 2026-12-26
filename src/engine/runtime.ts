@@ -94,6 +94,7 @@ export class MediaRuntime {
     playing: boolean,
     masterVolume: number,
     muted: boolean,
+    playbackRate = 1,
   ): void {
     const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
     this.pruneRemoved(clips, assets)
@@ -117,17 +118,25 @@ export class MediaRuntime {
         video.volume = Math.max(0, Math.min(1, volume))
         if (active) {
           activeMedia.add(`v:${clip.id}`)
-          if (Math.abs(video.currentTime - localTime) > 0.18) {
+          const reverse = playing && playbackRate < 0
+          const targetRate = playbackRate > 0 ? playbackRate : 1
+          if (video.playbackRate !== targetRate) video.playbackRate = targetRate
+          const threshold = playing && !reverse ? 0.18 * Math.max(1, playbackRate) : 0.001
+          if (
+            Math.abs(video.currentTime - localTime) > threshold &&
+            !(reverse && video.seeking)
+          ) {
             try {
               video.currentTime = Math.max(0, localTime)
             } catch {
               // Ignore seek errors while metadata is loading.
             }
           }
-          if (playing && video.paused) {
+          const shouldPlay = playing && !reverse
+          if (shouldPlay && video.paused) {
             void video.play().catch(() => undefined)
           }
-          if (!playing && !video.paused) video.pause()
+          if (!shouldPlay && !video.paused) video.pause()
         }
       }
 
@@ -137,17 +146,25 @@ export class MediaRuntime {
         audio.volume = Math.max(0, Math.min(1, volume))
         if (active) {
           activeMedia.add(`a:${clip.id}`)
-          if (Math.abs(audio.currentTime - localTime) > 0.18) {
+          const reverse = playing && playbackRate < 0
+          const targetRate = playbackRate > 0 ? playbackRate : 1
+          if (audio.playbackRate !== targetRate) audio.playbackRate = targetRate
+          const threshold = playing && !reverse ? 0.18 * Math.max(1, playbackRate) : 0.001
+          if (
+            Math.abs(audio.currentTime - localTime) > threshold &&
+            !(reverse && audio.seeking)
+          ) {
             try {
               audio.currentTime = Math.max(0, localTime)
             } catch {
               // Ignore seek errors while metadata is loading.
             }
           }
-          if (playing && audio.paused) {
+          const shouldPlay = playing && !reverse
+          if (shouldPlay && audio.paused) {
             void audio.play().catch(() => undefined)
           }
-          if (!playing && !audio.paused) audio.pause()
+          if (!shouldPlay && !audio.paused) audio.pause()
         }
       }
     }
@@ -246,6 +263,10 @@ export class MediaRuntime {
 
   getMediaElements(): Array<HTMLMediaElement> {
     return [...this.videos.values(), ...this.audios.values()]
+  }
+
+  getImageElements(): HTMLImageElement[] {
+    return [...this.images.values()]
   }
 
   dispose(): void {

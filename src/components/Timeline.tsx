@@ -14,8 +14,8 @@ export function Timeline() {
   const clips = useProjectStore((state) => state.clips)
   const playhead = useProjectStore((state) => state.playhead)
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
+  const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
-  const duration = useProjectStore((state) => state.duration)
   const selectClip = useProjectStore((state) => state.selectClip)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
@@ -25,22 +25,46 @@ export function Timeline() {
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
-  const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const canUndo = useProjectStore((state) => state.past.length > 0)
+  const canRedo = useProjectStore((state) => state.future.length > 0)
+  const undo = useProjectStore((state) => state.undo)
+  const redo = useProjectStore((state) => state.redo)
+  const commitHistorySnapshot = useProjectStore((state) => state.commitHistorySnapshot)
 
-  const laneWidth = Math.max(duration() * pxPerSecond + 240, 800)
+  const totalDuration = useMemo(
+    () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
+    [clips],
+  )
+  const laneWidth = Math.max(totalDuration * pxPerSecond + 240, 800)
   const dragRef = useRef<{
     clipId: string
     mode: 'move' | 'start' | 'end'
     originX: number
     originStart: number
     originEnd: number
+    beforeClips: TimelineClip[]
+    changed: boolean
   } | null>(null)
 
+  const tickStep = pxPerSecond < 30 ? 5 : pxPerSecond < 50 ? 2 : 1
   const ticks = useMemo(() => {
-    const total = Math.ceil(duration() + 4)
-    return Array.from({ length: total + 1 }, (_, index) => index)
-  }, [duration, clips])
+    const total = Math.ceil(totalDuration + 4)
+    const values: number[] = []
+    for (let t = 0; t <= total; t += tickStep) {
+      values.push(t)
+    }
+    return values
+  }, [totalDuration, tickStep])
+
+  const fitToScreen = () => {
+    const containerWidth = scrollRef.current?.clientWidth ?? 800
+    const available = Math.max(200, containerWidth - 148 - 32)
+    setPxPerSecond(available / totalDuration)
+    if (scrollRef.current) {
+      scrollRef.current.scrollLeft = 0
+    }
+  }
 
   const timeFromEvent = (event: ReactPointerEvent | PointerEvent, lane: HTMLElement) => {
     const rect = lane.getBoundingClientRect()
@@ -50,6 +74,24 @@ export function Timeline() {
   return (
     <section className="timeline">
       <div className="timeline-toolbar">
+        <button
+          className="btn"
+          data-testid="undo-button"
+          onClick={undo}
+          disabled={!canUndo}
+          title="Undo (Ctrl/Cmd+Z)"
+        >
+          Undo
+        </button>
+        <button
+          className="btn"
+          data-testid="redo-button"
+          onClick={redo}
+          disabled={!canRedo}
+          title="Redo (Ctrl/Cmd+Shift+Z)"
+        >
+          Redo
+        </button>
         <button className="btn" data-testid="split-clip" onClick={splitSelected}>
           Split at playhead
         </button>
@@ -75,13 +117,23 @@ export function Timeline() {
         >
           +
         </button>
+        <label className="zoom-label">
+          Zoom
+          <input
+            type="range"
+            min={20}
+            max={240}
+            step="any"
+            value={pxPerSecond}
+            onChange={(event) => setPxPerSecond(Number(event.target.value))}
+            aria-label="Timeline zoom"
+            data-testid="timeline-zoom"
+          />
+        </label>
         <button
           className="btn"
           data-testid="zoom-fit"
-          onClick={() => {
-            const visible = (scrollRef.current?.clientWidth ?? 800) - 148 - 32
-            setPxPerSecond(visible / Math.max(duration(), 1))
-          }}
+          onClick={fitToScreen}
         >
           Fit
         </button>
@@ -126,6 +178,9 @@ export function Timeline() {
               <div
                 className="track-lane"
                 data-track={track.kind}
+                style={{
+                  backgroundImage: `repeating-linear-gradient(90deg, transparent, transparent ${Math.max(1, pxPerSecond - 1)}px, rgba(255, 255, 255, 0.04) ${pxPerSecond}px)`,
+                }}
                 onPointerDown={(event) => {
                   if (event.target !== event.currentTarget) return
                   selectClip(null)
@@ -160,6 +215,8 @@ export function Timeline() {
                           originX: event.clientX,
                           originStart: clip.start,
                           originEnd: clip.start + clip.duration,
+                          beforeClips: clips.map((item) => ({ ...item })),
+                          changed: false,
                         }
                         event.currentTarget.setPointerCapture(event.pointerId)
                       }}
@@ -167,6 +224,9 @@ export function Timeline() {
                         const drag = dragRef.current
                         if (!drag || drag.clipId !== clip.id) return
                         const delta = (event.clientX - drag.originX) / pxPerSecond
+                        if (Math.abs(delta) > 0.001) {
+                          drag.changed = true
+                        }
                         if (drag.mode === 'move') {
                           moveClip(clip.id, drag.originStart + delta)
                         } else if (drag.mode === 'start') {
@@ -176,7 +236,19 @@ export function Timeline() {
                         }
                       }}
                       onPointerUp={() => {
+                        const drag = dragRef.current
                         dragRef.current = null
+                        if (drag?.changed) {
+                          commitHistorySnapshot(drag.beforeClips)
+                        }
+                        persist()
+                      }}
+                      onPointerCancel={() => {
+                        const drag = dragRef.current
+                        dragRef.current = null
+                        if (drag?.changed) {
+                          commitHistorySnapshot(drag.beforeClips)
+                        }
                         persist()
                       }}
                     >
