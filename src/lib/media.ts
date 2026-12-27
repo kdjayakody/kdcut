@@ -125,17 +125,17 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
       width = meta.width
       height = meta.height
     }
+
+    await saveMediaBlob({
+      id,
+      blob: file,
+      name: file.name,
+      mimeType: file.type || fallbackMime(kind),
+    })
   } catch (error) {
     URL.revokeObjectURL(objectUrl)
     throw error
   }
-
-  await saveMediaBlob({
-    id,
-    blob: file,
-    name: file.name,
-    mimeType: file.type || fallbackMime(kind),
-  })
 
   return {
     id,

@@ -13,7 +13,7 @@ let dbPromise: Promise<IDBDatabase> | null = null
 
 function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION)
       request.onupgradeneeded = () => {
         const db = request.result
@@ -23,15 +23,23 @@ function openDb(): Promise<IDBDatabase> {
       }
       request.onsuccess = () => {
         const db = request.result
+        db.onversionchange = () => {
+          if (dbPromise === opening) dbPromise = null
+          db.close()
+        }
         db.onclose = () => {
+          if (dbPromise !== opening) return
           dbPromise = null
         }
         resolve(db)
       }
       request.onerror = () => {
-        dbPromise = null
         reject(request.error ?? new Error('Failed to open IndexedDB'))
       }
+    })
+    dbPromise = opening
+    void opening.catch(() => {
+      if (dbPromise === opening) dbPromise = null
     })
   }
   return dbPromise
@@ -43,6 +51,7 @@ export async function saveMediaBlob(record: StoredMedia): Promise<void> {
     const tx = db.transaction(MEDIA_STORE, 'readwrite')
     tx.objectStore(MEDIA_STORE).put(record)
     tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error ?? new Error('Media transaction aborted'))
     tx.onerror = () => reject(tx.error ?? new Error('Failed to save media'))
   })
 }
@@ -63,6 +72,7 @@ export async function deleteMediaBlob(id: string): Promise<void> {
     const tx = db.transaction(MEDIA_STORE, 'readwrite')
     tx.objectStore(MEDIA_STORE).delete(id)
     tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error ?? new Error('Media transaction aborted'))
     tx.onerror = () => reject(tx.error ?? new Error('Failed to delete media'))
   })
 }
@@ -73,6 +83,7 @@ export async function clearMediaBlobs(): Promise<void> {
     const tx = db.transaction(MEDIA_STORE, 'readwrite')
     tx.objectStore(MEDIA_STORE).clear()
     tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error ?? new Error('Media transaction aborted'))
     tx.onerror = () => reject(tx.error ?? new Error('Failed to clear media'))
   })
 }
