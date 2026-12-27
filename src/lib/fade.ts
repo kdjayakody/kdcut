@@ -28,8 +28,30 @@ export function clampFades(
   return { fadeIn: nextIn, fadeOut: nextOut }
 }
 
+type FadeClip = Pick<TimelineClip, 'start' | 'duration' | 'opacity' | 'fadeIn' | 'fadeOut' | 'fadeInRange' | 'fadeOutRange'>
+
+// Both ramps are measured from their outer edge toward the center.
+function ramp(range: [number, number] | undefined, fraction: number) {
+  if (!range || !Number.isFinite(range[0]) || !Number.isFinite(range[1])) return fraction
+  return range[0] + (range[1] - range[0]) * fraction
+}
+
+export function sliceFades(clip: FadeClip, from: number, to: number) {
+  const { fadeIn, fadeOut } = clampFades(clip.fadeIn, clip.fadeOut, clip.duration)
+  function slice(length: number, range: [number, number] | undefined, start: number, end: number) {
+    const time = Math.max(0, Math.min(length, end) - start)
+    const levels: [number, number] | undefined = time > 0
+      ? [ramp(range, start / length), ramp(range, (start + time) / length)]
+      : undefined
+    return { time, levels }
+  }
+  const entry = slice(fadeIn, clip.fadeInRange, from, to)
+  const exit = slice(fadeOut, clip.fadeOutRange, clip.duration - to, clip.duration - from)
+  return { fadeIn: entry.time, fadeInRange: entry.levels, fadeOut: exit.time, fadeOutRange: exit.levels }
+}
+
 export function effectiveOpacity(
-  clip: Pick<TimelineClip, 'start' | 'duration' | 'opacity' | 'fadeIn' | 'fadeOut'>,
+  clip: FadeClip,
   playhead: number,
 ): number {
   const base = Number.isFinite(clip.opacity) ? clamp(clip.opacity, 0, 1) : 1
@@ -40,11 +62,11 @@ export function effectiveOpacity(
   const { fadeIn, fadeOut } = clampFades(clip.fadeIn, clip.fadeOut, duration)
   let factor = 1
   if (fadeIn > 0 && elapsed < fadeIn) {
-    factor = Math.min(factor, elapsed / fadeIn)
+    factor = ramp(clip.fadeInRange, elapsed / fadeIn)
   }
   const remaining = duration - elapsed
-  if (fadeOut > 0 && remaining < fadeOut) {
-    factor = Math.min(factor, remaining / fadeOut)
+  if (fadeOut > 0 && remaining <= fadeOut) {
+    factor = ramp(clip.fadeOutRange, remaining / fadeOut)
   }
   return clamp(base * factor, 0, 1)
 }

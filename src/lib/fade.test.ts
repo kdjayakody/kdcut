@@ -155,8 +155,22 @@ describe('fade state, undo/redo, and persistence', () => {
     const [left, right] = useProjectStore.getState().clips
     expect(left.fadeIn).toBeCloseTo(0.5, 5)
     expect(left.fadeOut).toBe(0)
-    expect(right.fadeIn).toBe(0)
+    expect(right.fadeIn).toBeCloseTo(0.5)
     expect(right.fadeOut).toBeCloseTo(1, 5)
+  })
+
+  it.each([1, 2.5, 4])('preserves the rendered ramp when splitting at %s', (cut) => {
+    const read = useProjectStore.getState
+    read().updateClip('clip_1', { fadeIn: 2, fadeOut: 2, opacity: 0.8 })
+    const original = read().clips[0]
+    useProjectStore.setState({ playhead: cut })
+    read().splitSelected()
+    const [left, right] = read().clips
+    for (let t = 0; t < 5; t += 0.125) {
+      expect(effectiveOpacity(t < cut ? left : right, t)).toBeCloseTo(effectiveOpacity(original, t))
+    }
+    read().undo()
+    expect(read().clips).toEqual([original])
   })
 
   it('sanitizes persisted fade values on load', () => {

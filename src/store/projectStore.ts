@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createId } from '../lib/ids'
-import { clampFadeDuration, clampFades, supportsVisualFade } from '../lib/fade'
+import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
 import { generateSampleVideoBlob } from '../lib/demo'
 import { importMediaBlob, importMediaFile } from '../lib/media'
 import {
@@ -557,6 +557,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           clip.fadeIn !== undefined ||
           clip.fadeOut !== undefined
         if (supportsVisualFade(clip.kind) && touchesFade) {
+          if (patch.fadeIn !== undefined) next.fadeInRange = undefined
+          if (patch.fadeOut !== undefined) next.fadeOutRange = undefined
           const prevIn = clip.fadeIn ?? 0
           const prevOut = clip.fadeOut ?? 0
           if (patch.fadeIn !== undefined && patch.fadeOut === undefined) {
@@ -682,11 +684,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         if (edge === 'in') {
           const nextIn = clampFadeDuration(seconds, Math.max(0, clip.duration - prevOut))
           if (nextIn === prevIn && clip.fadeIn !== undefined) return clip
-          return { ...clip, fadeIn: nextIn }
+          return { ...clip, fadeInRange: undefined, fadeIn: nextIn }
         }
         const nextOut = clampFadeDuration(seconds, Math.max(0, clip.duration - prevIn))
         if (nextOut === prevOut && clip.fadeOut !== undefined) return clip
-        return { ...clip, fadeOut: nextOut }
+        return { ...clip, fadeOutRange: undefined, fadeOut: nextOut }
       })
       return { clips }
     })
@@ -711,7 +713,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       duration: offset,
       trimOut: clip.trimIn + offset,
       ...(hasFades
-        ? { fadeIn: clampFadeDuration(clip.fadeIn, offset), fadeOut: 0 }
+        ? sliceFades(clip, 0, offset)
         : {}),
     }
     const right: TimelineClip = {
@@ -721,7 +723,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       duration: rightDuration,
       trimIn: clip.trimIn + offset,
       ...(hasFades
-        ? { fadeIn: 0, fadeOut: clampFadeDuration(clip.fadeOut, rightDuration) }
+        ? sliceFades(clip, offset, clip.duration)
         : {}),
     }
     set((state) => ({

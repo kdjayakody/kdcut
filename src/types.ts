@@ -39,6 +39,8 @@ export interface TimelineClip {
   trimOut: number
   volume: number
   opacity: number
+  fadeInRange?: [number, number]
+  fadeOutRange?: [number, number]
   fadeIn?: number
   fadeOut?: number
   text?: string
