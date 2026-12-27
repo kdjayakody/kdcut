@@ -128,10 +128,26 @@ export function Timeline() {
     }
   }
 
+  const fittedPhoneRef = useRef(false)
+  const hasClips = clips.length > 0
   useEffect(() => {
-    if (layoutMode !== 'phone' || clips.length === 0) return
-    fitToScreen()
-  }, [layoutMode, clips.length === 0])
+    if (layoutMode !== 'phone') {
+      fittedPhoneRef.current = false
+      return
+    }
+    if (!hasClips) {
+      fittedPhoneRef.current = false
+      return
+    }
+    if (fittedPhoneRef.current) return
+    const containerWidth = scrollRef.current?.clientWidth ?? 800
+    const available = Math.max(200, containerWidth - labelWidth - 32)
+    setPxPerSecond(available / totalDuration, minimumZoom)
+    if (scrollRef.current) {
+      scrollRef.current.scrollLeft = 0
+    }
+    fittedPhoneRef.current = true
+  }, [hasClips, labelWidth, layoutMode, minimumZoom, setPxPerSecond, totalDuration])
 
   useEffect(() => {
     const el = scrollRef.current
