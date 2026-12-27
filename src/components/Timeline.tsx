@@ -13,11 +13,16 @@ function clipColor(clip: TimelineClip): string {
 export function Timeline() {
   const tracks = useProjectStore((state) => state.tracks)
   const clips = useProjectStore((state) => state.clips)
+  const markers = useProjectStore((state) => state.markers)
   const playhead = useProjectStore((state) => state.playhead)
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
   const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
+  const selectedMarkerId = useProjectStore((state) => state.selectedMarkerId)
   const selectClip = useProjectStore((state) => state.selectClip)
+  const selectMarker = useProjectStore((state) => state.selectMarker)
+  const addMarker = useProjectStore((state) => state.addMarker)
+  const moveMarker = useProjectStore((state) => state.moveMarker)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
   const moveClip = useProjectStore((state) => state.moveClip)
@@ -45,6 +50,12 @@ export function Timeline() {
     originStart: number
     originEnd: number
     beforeClips: TimelineClip[]
+  } | null>(null)
+  const markerDragRef = useRef<{
+    markerId: string
+    originX: number
+    originTime: number
+    moved: boolean
   } | null>(null)
 
   const minimumZoom = Math.min(20, 200 / totalDuration, pxPerSecond)
@@ -110,6 +121,14 @@ export function Timeline() {
         </button>
         <button
           className="btn"
+          data-testid="add-marker"
+          onClick={() => addMarker()}
+          title="Add marker at playhead (M)"
+        >
+          + Marker
+        </button>
+        <button
+          className="btn"
           disabled={pxPerSecond <= minimumZoom}
           data-testid="zoom-out"
           onClick={() => setPxPerSecond(pxPerSecond / 1.25, minimumZoom)}
@@ -160,8 +179,10 @@ export function Timeline() {
           <div
             className="ruler"
             onPointerDown={(event) => {
+              if ((event.target as HTMLElement).closest('.timeline-marker')) return
               const lane = event.currentTarget
               const rect = lane.getBoundingClientRect()
+              selectMarker(null)
               setPlaying(false)
               setPlayhead((event.clientX - rect.left - 148) / pxPerSecond)
             }}
@@ -179,6 +200,56 @@ export function Timeline() {
               >
                 {tick}s
               </span>
+            ))}
+            {markers.map((marker) => (
+              <button
+                key={marker.id}
+                type="button"
+                className={`timeline-marker ${selectedMarkerId === marker.id ? 'selected' : ''}`}
+                data-testid="timeline-marker"
+                title={`${marker.label} (${marker.time.toFixed(2)}s)`}
+                aria-label={`${marker.label} at ${marker.time.toFixed(2)} s`}
+                style={{
+                  left: 148 + marker.time * pxPerSecond,
+                  ['--marker-color' as string]: marker.color,
+                }}
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                  selectMarker(marker.id)
+                  markerDragRef.current = {
+                    markerId: marker.id,
+                    originX: event.clientX,
+                    originTime: marker.time,
+                    moved: false,
+                  }
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                }}
+                onPointerMove={(event) => {
+                  const drag = markerDragRef.current
+                  if (!drag || drag.markerId !== marker.id) return
+                  const deltaPx = event.clientX - drag.originX
+                  if (Math.abs(deltaPx) > 2) drag.moved = true
+                  moveMarker(marker.id, drag.originTime + deltaPx / pxPerSecond)
+                }}
+                onPointerUp={() => {
+                  const drag = markerDragRef.current
+                  markerDragRef.current = null
+                  if (!drag) return
+                  if (!drag.moved) {
+                    setPlaying(false)
+                    setPlayhead(marker.time)
+                  } else {
+                    persist()
+                  }
+                }}
+                onPointerCancel={() => {
+                  const drag = markerDragRef.current
+                  markerDragRef.current = null
+                  if (drag?.moved) persist()
+                }}
+              >
+                <span className="timeline-marker-label">{marker.label}</span>
+              </button>
             ))}
           </div>
           {tracks.map((track) => (

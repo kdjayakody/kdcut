@@ -16,7 +16,9 @@ function seedStore(assets: MediaAsset[], clips: TimelineClip[], playhead = 0) {
     assets,
     tracks: DEFAULT_TRACKS,
     clips,
+    markers: [],
     selectedClipId: clips[0]?.id ?? null,
+    selectedMarkerId: null,
     playhead,
     playing: false,
     statusMessage: null,
@@ -355,4 +357,47 @@ it('finishes startup without overwriting malformed project collections', async (
     }
   }
   localStorage.removeItem(key)
+})
+
+it('adds, renames, moves, snaps to, jumps between, deletes, and persists timeline markers', async () => {
+  seedStore([], [{ ...sampleVideoClip, kind: 'text', assetId: undefined }], 2.5)
+
+  useProjectStore.getState().addMarker()
+  useProjectStore.getState().addMarker(4.2)
+
+  let state = useProjectStore.getState()
+  expect(state.markers).toHaveLength(2)
+  expect(state.markers[0].time).toBe(2.5)
+  expect(state.markers[1].time).toBe(4.2)
+
+  const firstId = state.markers[0].id
+  useProjectStore.getState().updateMarker(firstId, { label: 'Beat drop', color: '#5eead4' })
+  useProjectStore.getState().moveMarker(firstId, 1.5)
+  useProjectStore.getState().persist()
+
+  state = useProjectStore.getState()
+  expect(state.markers[0]).toMatchObject({ label: 'Beat drop', color: '#5eead4', time: 1.5 })
+
+  // Snaps clip move near marker (within 8px at 80px/s = 0.1s)
+  useProjectStore.getState().moveClip('clip_1', 1.46)
+  expect(useProjectStore.getState().clips[0].start).toBe(1.5)
+
+  // Jumps to next and previous markers
+  useProjectStore.getState().setPlayhead(0)
+  useProjectStore.getState().jumpToNextMarker()
+  expect(useProjectStore.getState().playhead).toBe(1.5)
+  useProjectStore.getState().jumpToNextMarker()
+  expect(useProjectStore.getState().playhead).toBe(4.2)
+  useProjectStore.getState().jumpToPrevMarker()
+  expect(useProjectStore.getState().playhead).toBe(1.5)
+
+  // Persists and restores markers across hydrate
+  useProjectStore.setState({ assets: [], hydrated: false, markers: [] })
+  await useProjectStore.getState().hydrate()
+  expect(useProjectStore.getState().markers).toHaveLength(2)
+  expect(useProjectStore.getState().markers[0]).toMatchObject({ label: 'Beat drop', time: 1.5 })
+
+  // Deletes marker
+  useProjectStore.getState().deleteMarker(firstId)
+  expect(useProjectStore.getState().markers).toHaveLength(1)
 })

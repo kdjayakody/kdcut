@@ -13,6 +13,11 @@ export default function App() {
   const hydrate = useProjectStore((state) => state.hydrate)
   const hydrated = useProjectStore((state) => state.hydrated)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
+  const selectedMarkerId = useProjectStore((state) => state.selectedMarkerId)
+  const deleteMarker = useProjectStore((state) => state.deleteMarker)
+  const addMarker = useProjectStore((state) => state.addMarker)
+  const jumpToPrevMarker = useProjectStore((state) => state.jumpToPrevMarker)
+  const jumpToNextMarker = useProjectStore((state) => state.jumpToNextMarker)
   const togglePlay = useProjectStore((state) => state.togglePlay)
   const undo = useProjectStore((state) => state.undo)
   const redo = useProjectStore((state) => state.redo)
@@ -88,6 +93,21 @@ export default function App() {
         shuttleForward()
         return
       }
+      if (lower === 'm') {
+        event.preventDefault()
+        addMarker()
+        return
+      }
+      if (event.key === '[') {
+        event.preventDefault()
+        jumpToPrevMarker()
+        return
+      }
+      if (event.key === ']') {
+        event.preventDefault()
+        jumpToNextMarker()
+        return
+      }
       if (event.key === 'ArrowLeft') {
         event.preventDefault()
         stepFrame(-1)
@@ -101,12 +121,16 @@ export default function App() {
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (tag === 'BUTTON' && (!target || !canDeleteFromButton(target))) return
         event.preventDefault()
-        deleteSelected()
+        if (selectedMarkerId) {
+          deleteMarker(selectedMarkerId)
+        } else {
+          deleteSelected()
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deleteSelected, pausePlayback, redo, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay, undo])
+  }, [addMarker, deleteMarker, deleteSelected, jumpToNextMarker, jumpToPrevMarker, pausePlayback, redo, selectedMarkerId, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay, undo])
 
   if (!hydrated) {
     return (

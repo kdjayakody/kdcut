@@ -39,6 +39,23 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
       const start = typeof clip.start === 'string' ? Number(clip.start) : clip.start
       clip.start = Number.isFinite(start) && start >= 0 ? start : 0
     }
+    if (parsed.markers !== undefined) {
+      if (Array.isArray(parsed.markers)) {
+        parsed.markers = parsed.markers
+          .filter((marker) => typeof marker?.id === 'string')
+          .map((marker) => {
+            const time = typeof marker.time === 'string' ? Number(marker.time) : marker.time
+            return {
+              id: marker.id,
+              time: Number.isFinite(time) && time >= 0 ? time : 0,
+              label: typeof marker.label === 'string' ? marker.label : 'Marker',
+              color: typeof marker.color === 'string' ? marker.color : '#ff6b4a',
+            }
+          })
+      } else {
+        delete parsed.markers
+      }
+    }
     return parsed
   } catch {
     return null
