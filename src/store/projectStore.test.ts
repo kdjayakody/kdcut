@@ -556,3 +556,25 @@ it('interleaves marker sessions, clip edits and marker movement in history', () 
   redo()
   expect(read().markers).toEqual([])
 })
+
+it('tracks the selected split half across undo and redo without stealing another selection', () => {
+  seedStore([sampleVideoAsset, sampleImageAsset], [sampleVideoClip, sampleImageClip], 1)
+  const read = useProjectStore.getState
+  const { splitSelected, undo, redo, selectClip } = read()
+  splitSelected()
+  const right = read().clips[1].id
+  const expectSelected = (id: string) => {
+    expect(read()).toMatchObject({ selectedClipId: id, selectedClipIds: [id] })
+  }
+  for (let cycle = 0; cycle < 2; cycle++) {
+    undo()
+    expectSelected(sampleVideoClip.id)
+    redo()
+    expectSelected(right)
+  }
+  selectClip(sampleImageClip.id)
+  undo()
+  expectSelected(sampleImageClip.id)
+  redo()
+  expectSelected(sampleImageClip.id)
+})

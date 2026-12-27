@@ -57,7 +57,8 @@ function cloneClips(clips: TimelineClip[]): TimelineClip[] {
 }
 
 type MarkerEdit = { markers: TimelineMarker[]; session?: symbol }
-type HistoryEntry = TimelineClip[] | { width: number; height: number } | MarkerEdit
+type SplitEdit = { clips: TimelineClip[]; fromId: string; toId: string }
+type HistoryEntry = SplitEdit | TimelineClip[] | { width: number; height: number } | MarkerEdit
 
 function recordMarkers(state: EditorState, session?: symbol) {
   const last = state.past[state.past.length - 1]
@@ -187,6 +188,19 @@ function applyClipEdit(state: EditorState, clips: TimelineClip[]) {
   return state.playhead >= end
     ? { clips, playhead: end, playing: false }
     : { clips }
+}
+
+function restoreSplit(state: EditorState, edit: SplitEdit) {
+  const remap = (id: string) => id === edit.fromId ? edit.toId : id
+  return {
+    ...applyClipEdit(state, cloneClips(edit.clips)),
+    selectedClipId: state.selectedClipId ? remap(state.selectedClipId) : null,
+    selectedClipIds: [...new Set(state.selectedClipIds.map(remap))],
+  }
+}
+
+function reverseSplit(edit: SplitEdit, clips: TimelineClip[]): SplitEdit {
+  return { clips: cloneClips(clips), fromId: edit.toId, toId: edit.fromId }
 }
 
 export const useProjectStore = create<EditorState>((set, get) => ({
@@ -727,7 +741,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         : {}),
     }
     set((state) => ({
-      past: appendHistory(state.past, cloneClips(state.clips)),
+      past: appendHistory(state.past, { clips: cloneClips(state.clips), fromId: right.id, toId: clip.id }),
       future: [],
       clips: clips.flatMap((item) => (item.id === clip.id ? [left, right] : [item])),
       selectedClipId: right.id,
@@ -836,6 +850,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (past.length === 0) return
     const previous = past[past.length - 1]
     const nextPast = past.slice(0, -1)
+    if ('fromId' in previous) {
+      set((state) => ({
+        ...restoreSplit(state, previous),
+        past: nextPast, future: [reverseSplit(previous, clips), ...state.future].slice(0, MAX_HISTORY),
+        statusMessage: 'Undid split',
+      }))
+      get().persist()
+      return
+    }
     if ('markers' in previous) {
       const current = { markers: get().markers }
       set({
@@ -874,6 +897,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { future, clips, selectedClipId } = get()
     if (future.length === 0) return
     const [next, ...rest] = future
+    if ('fromId' in next) {
+      set((state) => ({
+        ...restoreSplit(state, next),
+        past: appendHistory(state.past, reverseSplit(next, clips)), future: rest,
+        statusMessage: 'Redid split',
+      }))
+      get().persist()
+      return
+    }
     if ('markers' in next) {
       const current = { markers: get().markers }
       set({
