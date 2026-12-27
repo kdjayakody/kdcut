@@ -115,6 +115,9 @@ export function Preview() {
     return () => cancelAnimationFrame(frame)
   }, [playing])
 
+  const totalDuration = duration()
+  const clampedPlayhead = Math.min(playhead, totalDuration)
+
   return (
     <section className="preview-column">
       <div className="preview-stage">
@@ -142,7 +145,7 @@ export function Preview() {
           Stop
         </button>
         <div className="timecode" data-testid="timecode">
-          {formatTimecode(playhead)} / {formatTimecode(duration())}
+          {formatTimecode(playhead)} / {formatTimecode(totalDuration)}
           {playing && playbackRate !== 1 ? (
             <span className="speed-pill" data-testid="playback-rate">
               {playbackRate}×
@@ -152,15 +155,16 @@ export function Preview() {
         <input
           type="range"
           min={0}
-          max={duration()}
+          max={totalDuration}
           step={0.01}
-          value={Math.min(playhead, duration())}
+          value={clampedPlayhead}
           onChange={(event) => {
             setPlaying(false)
             setPlayhead(Number(event.target.value))
           }}
           style={{ flex: 1 }}
           aria-label="Scrub playhead"
+          aria-valuetext={formatTimecode(clampedPlayhead)}
         />
         <button className="btn" onClick={toggleMute} data-testid="mute-button">
           {muted ? 'Unmute' : 'Mute'}
@@ -173,6 +177,7 @@ export function Preview() {
           value={volume}
           onChange={(event) => setVolume(Number(event.target.value))}
           aria-label="Volume"
+          aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
           style={{ width: 90 }}
         />
       </div>
