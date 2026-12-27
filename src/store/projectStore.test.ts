@@ -4,7 +4,7 @@ import * as idb from '../lib/idb'
 import * as media from '../lib/media'
 import { loadProjectSnapshot } from '../lib/persist'
 import * as wav from '../lib/wav'
-import { DEFAULT_TRACKS, useProjectStore } from './projectStore'
+import { DEFAULT_TRACKS, selectInspectorClip, useProjectStore } from './projectStore'
 import { MIN_CLIP_DURATION, type MediaAsset, type TimelineClip } from '../types'
 
 const storage = new Map<string, string>()
@@ -577,4 +577,23 @@ it('tracks the selected split half across undo and redo without stealing another
   expectSelected(sampleImageClip.id)
   redo()
   expectSelected(sampleImageClip.id)
+})
+
+it('keeps the Inspector inside the range after Ctrl-clicks and stale primary IDs', () => {
+  const title: TimelineClip = { ...sampleVideoClip, id: 'title', kind: 'text', start: 0.4 }
+  const audio: TimelineClip = { ...sampleVideoClip, id: 'audio', kind: 'audio' }
+  seedStore([], [sampleVideoClip, title, audio])
+  const read = useProjectStore.getState
+  const { selectClip } = read()
+  selectClip(title.id, 'range')
+  selectClip(audio.id, 'toggle')
+  expect(selectInspectorClip(read())?.id).toBe(title.id)
+  selectClip(title.id, 'toggle')
+  expect(read().selectedClipId).toBe(sampleVideoClip.id)
+  expect(selectInspectorClip(read())?.id).toBe(sampleVideoClip.id)
+  useProjectStore.setState({ selectedClipId: title.id })
+  expect(selectInspectorClip(read())?.id).toBe(sampleVideoClip.id)
+  selectClip(sampleVideoClip.id, 'toggle')
+  expect(read().selectedClipId).toBeNull()
+  expect(selectInspectorClip(read())).toBeUndefined()
 })

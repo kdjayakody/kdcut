@@ -203,6 +203,15 @@ function reverseSplit(edit: SplitEdit, clips: TimelineClip[]): SplitEdit {
   return { clips: cloneClips(clips), fromId: edit.toId, toId: edit.fromId }
 }
 
+function primaryInSelection(ids: string[], preferred: string | null) {
+  return preferred && ids.includes(preferred) ? preferred : ids[ids.length - 1] ?? null
+}
+
+export function selectInspectorClip(state: EditorState) {
+  const id = primaryInSelection(state.selectedClipIds, state.selectedClipId)
+  return state.clips.find((clip) => clip.id === id)
+}
+
 export const useProjectStore = create<EditorState>((set, get) => ({
   projectName: 'Untitled project',
   width: PROJECT_WIDTH,
@@ -310,7 +319,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         ? selectedClipIds.filter((item) => item !== id)
         : [...selectedClipIds, id]
       const nextPrimary = exists
-        ? (selectedClipId === id ? nextIds[nextIds.length - 1] ?? null : selectedClipId)
+        ? primaryInSelection(nextIds, selectedClipId)
         : id
       set({ selectedClipIds: nextIds, selectedClipId: nextPrimary, selectedMarkerId: null })
       return

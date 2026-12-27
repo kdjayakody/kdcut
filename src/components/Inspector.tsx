@@ -1,16 +1,14 @@
 import { useRef } from 'react'
-import { useProjectStore } from '../store/projectStore'
+import { selectInspectorClip, useProjectStore } from '../store/projectStore'
 
 export function Inspector() {
   const labelSession = useRef<symbol | undefined>(undefined)
-  const clips = useProjectStore((state) => state.clips)
+  const clip = useProjectStore(selectInspectorClip)
   const markers = useProjectStore((state) => state.markers)
-  const selectedClipId = useProjectStore((state) => state.selectedClipId)
   const selectedMarkerId = useProjectStore((state) => state.selectedMarkerId)
   const updateClip = useProjectStore((state) => state.updateClip)
   const updateMarker = useProjectStore((state) => state.updateMarker)
   const deleteMarker = useProjectStore((state) => state.deleteMarker)
-  const clip = clips.find((item) => item.id === selectedClipId)
   const marker = markers.find((item) => item.id === selectedMarkerId)
 
   return (
