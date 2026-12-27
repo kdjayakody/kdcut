@@ -55,7 +55,9 @@ function cloneClips(clips: TimelineClip[]): TimelineClip[] {
   return clips.map((clip) => ({ ...clip }))
 }
 
-function appendHistory(past: TimelineClip[][], snapshot: TimelineClip[]): TimelineClip[][] {
+type HistoryEntry = TimelineClip[] | { width: number; height: number }
+
+function appendHistory(past: HistoryEntry[], snapshot: HistoryEntry): HistoryEntry[] {
   const next = [...past, snapshot]
   return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next
 }
@@ -89,8 +91,8 @@ interface EditorState {
   clips: TimelineClip[]
   clipboard: TimelineClip[]
   markers: TimelineMarker[]
-  past: TimelineClip[][]
-  future: TimelineClip[][]
+  past: HistoryEntry[]
+  future: HistoryEntry[]
   selectedClipId: string | null
   selectedClipIds: string[]
   selectedMarkerId: string | null
@@ -255,7 +257,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   })),
 
   setCanvasSize: (width, height) => {
-    set({ width, height })
+    const state = get()
+    if (state.width === width && state.height === height) return
+    set({
+      width, height,
+      past: appendHistory(state.past, { width: state.width, height: state.height }),
+      future: [],
+    })
     get().persist()
   },
 
@@ -735,6 +743,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (past.length === 0) return
     const previous = past[past.length - 1]
     const nextPast = past.slice(0, -1)
+    if (!Array.isArray(previous)) {
+      const { width, height, future } = get()
+      const current = { width, height }
+      set({ ...previous, past: nextPast, future: [current, ...future].slice(0, MAX_HISTORY), statusMessage: 'Undid canvas resize' })
+      get().persist()
+      return
+    }
     const restored = previous.length === clips.length + 1
       ? previous.find((clip, index) => clip.id !== clips[index]?.id)
       : undefined
@@ -756,6 +771,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { future, clips, selectedClipId } = get()
     if (future.length === 0) return
     const [next, ...rest] = future
+    if (!Array.isArray(next)) {
+      const { width, height, past } = get()
+      const current = { width, height }
+      set({ ...next, past: appendHistory(past, current), future: rest, statusMessage: 'Redid canvas resize' })
+      get().persist()
+      return
+    }
     const nextPrimary = next.some((clip) => clip.id === selectedClipId) ? selectedClipId : null
     set((state) => ({
       ...applyClipEdit(state, cloneClips(next)),
