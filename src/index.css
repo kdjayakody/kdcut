@@ -52,7 +52,7 @@ button {
 
 .workspace {
   display: grid;
-  grid-template-columns: 260px 1fr 280px;
+  grid-template-columns: 260px minmax(0, 1fr) 280px;
   min-height: 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -247,6 +247,7 @@ button {
 
 .transport {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 16px 14px;
@@ -254,11 +255,16 @@ button {
   background: var(--panel);
 }
 
+.transport input[type="range"] {
+  min-width: 60px;
+}
+
 .timecode {
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #d7deea;
-  min-width: 168px;
+  font-size: clamp(12px, 1.35vw, 15px);
+  white-space: nowrap;
 }
 
 .inspector-body {
@@ -481,7 +487,7 @@ button {
 
 @media (max-width: 1100px) {
   .workspace {
-    grid-template-columns: 220px 1fr 240px;
+    grid-template-columns: 220px minmax(0, 1fr) 240px;
   }
 }
 

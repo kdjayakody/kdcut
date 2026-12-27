@@ -711,6 +711,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
       set({
         projectName: 'Sample project',
+        width: PROJECT_WIDTH,
+        height: PROJECT_HEIGHT,
         assets,
         clips,
         past: [],
