@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import { useProjectStore } from '../store/projectStore'
 
 export function Inspector() {
+  const labelSession = useRef<symbol | undefined>(undefined)
   const clips = useProjectStore((state) => state.clips)
   const markers = useProjectStore((state) => state.markers)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
@@ -26,8 +28,11 @@ export function Inspector() {
               <input
                 type="text"
                 data-testid="marker-label-input"
+                key={marker.id}
+                onFocus={() => { labelSession.current = Symbol() }}
+                onBlur={() => { labelSession.current = undefined }}
                 value={marker.label}
-                onChange={(event) => updateMarker(marker.id, { label: event.target.value })}
+                onChange={(event) => updateMarker(marker.id, { label: event.target.value }, labelSession.current)}
               />
             </label>
             <label className="field">

@@ -62,6 +62,7 @@ export function Timeline() {
     groupOrigins: Array<{ id: string; start: number }>
     beforeClips: TimelineClip[]
   } | null>(null)
+  const [markerPreview, setMarkerPreview] = useState<{ id: string; time: number } | null>(null)
   const markerDragRef = useRef<{
     markerId: string
     originX: number
@@ -288,7 +289,7 @@ export function Timeline() {
                 title={`${marker.label} (${marker.time.toFixed(2)}s)`}
                 aria-label={`${marker.label} at ${marker.time.toFixed(2)} s`}
                 style={{
-                  left: 148 + marker.time * pxPerSecond,
+                  left: 148 + (markerPreview?.id === marker.id ? markerPreview.time : marker.time) * pxPerSecond,
                   ['--marker-color' as string]: marker.color,
                 }}
                 onPointerDown={(event) => {
@@ -307,9 +308,12 @@ export function Timeline() {
                   if (!drag || drag.markerId !== marker.id) return
                   const deltaPx = event.clientX - drag.originX
                   if (Math.abs(deltaPx) > 2) drag.moved = true
-                  moveMarker(marker.id, drag.originTime + deltaPx / pxPerSecond)
+                  if (drag.moved) {
+                    setMarkerPreview({ id: marker.id, time: Math.max(0, drag.originTime + deltaPx / pxPerSecond) })
+                  }
                 }}
-                onPointerUp={() => {
+                onPointerUp={(event) => {
+                  setMarkerPreview(null)
                   const drag = markerDragRef.current
                   markerDragRef.current = null
                   if (!drag) return
@@ -317,13 +321,12 @@ export function Timeline() {
                     setPlaying(false)
                     setPlayhead(marker.time)
                   } else {
-                    persist()
+                    moveMarker(marker.id, drag.originTime + (event.clientX - drag.originX) / pxPerSecond)
                   }
                 }}
                 onPointerCancel={() => {
-                  const drag = markerDragRef.current
                   markerDragRef.current = null
-                  if (drag?.moved) persist()
+                  setMarkerPreview(null)
                 }}
               >
                 <span className="timeline-marker-label">{marker.label}</span>

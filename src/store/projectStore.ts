@@ -55,7 +55,24 @@ function cloneClips(clips: TimelineClip[]): TimelineClip[] {
   return clips.map((clip) => ({ ...clip }))
 }
 
-function appendHistory(past: TimelineClip[][], snapshot: TimelineClip[]): TimelineClip[][] {
+type MarkerEdit = { markers: TimelineMarker[]; session?: symbol }
+type HistoryEntry = TimelineClip[] | { width: number; height: number } | MarkerEdit
+
+function recordMarkers(state: EditorState, session?: symbol) {
+  const last = state.past[state.past.length - 1]
+  const grouped = session && last && 'markers' in last && last.session === session
+  return {
+    past: grouped ? state.past : appendHistory(state.past, { markers: state.markers, session }),
+    future: [],
+  }
+}
+
+function restoreMarkers(state: EditorState, entry: MarkerEdit) {
+  const selected = entry.markers.some((marker) => marker.id === state.selectedMarkerId)
+  return { markers: entry.markers, selectedMarkerId: selected ? state.selectedMarkerId : null }
+}
+
+function appendHistory(past: HistoryEntry[], snapshot: HistoryEntry): HistoryEntry[] {
   const next = [...past, snapshot]
   return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next
 }
@@ -89,8 +106,8 @@ interface EditorState {
   clips: TimelineClip[]
   clipboard: TimelineClip[]
   markers: TimelineMarker[]
-  past: TimelineClip[][]
-  future: TimelineClip[][]
+  past: HistoryEntry[]
+  future: HistoryEntry[]
   selectedClipId: string | null
   selectedClipIds: string[]
   selectedMarkerId: string | null
@@ -120,7 +137,7 @@ interface EditorState {
   selectClips: (ids: string[]) => void
   selectMarker: (id: string | null) => void
   addMarker: (time?: number) => void
-  updateMarker: (id: string, patch: Partial<TimelineMarker>) => void
+  updateMarker: (id: string, patch: Partial<TimelineMarker>, session?: symbol) => void
   moveMarker: (id: string, time: number) => void
   deleteMarker: (id: string) => void
   jumpToPrevMarker: () => void
@@ -255,7 +272,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   })),
 
   setCanvasSize: (width, height) => {
-    set({ width, height })
+    const state = get()
+    if (state.width === width && state.height === height) return
+    set({
+      width, height,
+      past: appendHistory(state.past, { width: state.width, height: state.height }),
+      future: [],
+    })
     get().persist()
   },
 
@@ -321,6 +344,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       color: DEFAULT_MARKER_COLOR,
     }
     set((state) => ({
+      ...recordMarkers(state),
       markers: [...state.markers, marker].sort((a, b) => a.time - b.time),
       selectedMarkerId: marker.id,
       selectedClipId: null,
@@ -330,33 +354,27 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     get().persist()
   },
 
-  updateMarker: (id, patch) => {
-    set((state) => ({
-      markers: state.markers
-        .map((marker) => {
-          if (marker.id !== id) return marker
-          const next = { ...marker, ...patch }
-          if (patch.time !== undefined) {
-            next.time = Number.isFinite(patch.time) ? Math.max(0, snapTime(patch.time)) : marker.time
-          }
-          return next
-        })
-        .sort((a, b) => a.time - b.time),
-    }))
+  updateMarker: (id, patch, session) => {
+    const state = get()
+    const marker = state.markers.find((item) => item.id === id)
+    if (!marker) return
+    const next = { ...marker, ...patch, id }
+    next.time = patch.time !== undefined && Number.isFinite(patch.time)
+      ? Math.max(0, snapTime(patch.time)) : marker.time
+    if (next.time === marker.time && next.label === marker.label && next.color === marker.color) return
+    set({
+      ...recordMarkers(state, session),
+      markers: state.markers.map((item) => item.id === id ? next : item).sort((a, b) => a.time - b.time),
+    })
     get().persist()
   },
 
-  moveMarker: (id, time) => {
-    const safeTime = Math.max(0, snapTime(time))
-    set((state) => ({
-      markers: state.markers
-        .map((marker) => (marker.id === id ? { ...marker, time: safeTime } : marker))
-        .sort((a, b) => a.time - b.time),
-    }))
-  },
+  moveMarker: (id, time) => get().updateMarker(id, { time }),
 
   deleteMarker: (id) => {
+    if (!get().markers.some((marker) => marker.id === id)) return
     set((state) => ({
+      ...recordMarkers(state),
       markers: state.markers.filter((marker) => marker.id !== id),
       selectedMarkerId: state.selectedMarkerId === id ? null : state.selectedMarkerId,
     }))
@@ -735,6 +753,23 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (past.length === 0) return
     const previous = past[past.length - 1]
     const nextPast = past.slice(0, -1)
+    if ('markers' in previous) {
+      const current = { markers: get().markers }
+      set({
+        ...restoreMarkers(get(), previous),
+        past: nextPast, future: [current, ...get().future].slice(0, MAX_HISTORY),
+        statusMessage: 'Undid marker edit',
+      })
+      get().persist()
+      return
+    }
+    if (!Array.isArray(previous)) {
+      const { width, height, future } = get()
+      const current = { width, height }
+      set({ ...previous, past: nextPast, future: [current, ...future].slice(0, MAX_HISTORY), statusMessage: 'Undid canvas resize' })
+      get().persist()
+      return
+    }
     const restored = previous.length === clips.length + 1
       ? previous.find((clip, index) => clip.id !== clips[index]?.id)
       : undefined
@@ -756,6 +791,23 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { future, clips, selectedClipId } = get()
     if (future.length === 0) return
     const [next, ...rest] = future
+    if ('markers' in next) {
+      const current = { markers: get().markers }
+      set({
+        ...restoreMarkers(get(), next),
+        past: appendHistory(get().past, current), future: rest,
+        statusMessage: 'Redid marker edit',
+      })
+      get().persist()
+      return
+    }
+    if (!Array.isArray(next)) {
+      const { width, height, past } = get()
+      const current = { width, height }
+      set({ ...next, past: appendHistory(past, current), future: rest, statusMessage: 'Redid canvas resize' })
+      get().persist()
+      return
+    }
     const nextPrimary = next.some((clip) => clip.id === selectedClipId) ? selectedClipId : null
     set((state) => ({
       ...applyClipEdit(state, cloneClips(next)),

@@ -522,6 +522,9 @@ button {
 
 .modal-card {
   width: min(100%, 440px);
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -544,6 +547,11 @@ button {
   flex-direction: column;
   gap: 10px;
   font-size: 13px;
+}
+
+.shortcut-note {
+  margin: 0;
+  line-height: 1.5;
 }
 
 .shortcut-row {
