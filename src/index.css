@@ -52,7 +52,7 @@ button {
 
 .workspace {
   display: grid;
-  grid-template-columns: 260px 1fr 280px;
+  grid-template-columns: 260px minmax(0, 1fr) 280px;
   min-height: 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -247,6 +247,7 @@ button {
 
 .transport {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 16px 14px;
@@ -254,11 +255,16 @@ button {
   background: var(--panel);
 }
 
+.transport input[type="range"] {
+  min-width: 60px;
+}
+
 .timecode {
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #d7deea;
-  min-width: 168px;
+  font-size: clamp(12px, 1.35vw, 15px);
+  white-space: nowrap;
 }
 
 .inspector-body {
@@ -339,6 +345,50 @@ button {
   background: #121622;
   border-bottom: 1px solid var(--line);
   z-index: 3;
+}
+
+.timeline-marker {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: var(--marker-color, #ff6b4a);
+  color: #0b0d12;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  max-width: 110px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 4;
+  cursor: grab;
+}
+
+.timeline-marker::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--marker-color, #ff6b4a);
+}
+
+.timeline-marker.selected {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+.timeline-marker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .track-row {
@@ -445,7 +495,7 @@ button {
 
 @media (max-width: 1100px) {
   .workspace {
-    grid-template-columns: 220px 1fr 240px;
+    grid-template-columns: 220px minmax(0, 1fr) 240px;
   }
 }
 

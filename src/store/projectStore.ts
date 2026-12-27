@@ -20,8 +20,31 @@ import {
   type MediaAsset,
   type ProjectSnapshot,
   type TimelineClip,
+  type TimelineMarker,
   type Track,
 } from '../types'
+
+export const DEFAULT_MARKER_COLOR = '#ff6b4a'
+
+export function snapToMarkerTime(
+  time: number,
+  markers: TimelineMarker[],
+  pxPerSecond: number,
+  thresholdPx = 8,
+): number {
+  const safe = Math.max(0, time)
+  const thresholdSec = thresholdPx / Math.max(pxPerSecond, 1)
+  let closest = safe
+  let bestDistance = thresholdSec
+  for (const marker of markers) {
+    const distance = Math.abs(safe - marker.time)
+    if (distance <= bestDistance) {
+      bestDistance = distance
+      closest = marker.time
+    }
+  }
+  return snapTime(closest)
+}
 
 const VIDEO_TRACK_ID = 'track_video'
 const TEXT_TRACK_ID = 'track_text'
@@ -65,10 +88,12 @@ interface EditorState {
   tracks: Track[]
   clips: TimelineClip[]
   clipboard: TimelineClip[]
+  markers: TimelineMarker[]
   past: TimelineClip[][]
   future: TimelineClip[][]
   selectedClipId: string | null
   selectedClipIds: string[]
+  selectedMarkerId: string | null
   playhead: number
   playing: boolean
   playbackRate: number
@@ -93,6 +118,13 @@ interface EditorState {
   setCanvasSize: (width: number, height: number) => void
   selectClip: (id: string | null, mode?: 'replace' | 'toggle' | 'range') => void
   selectClips: (ids: string[]) => void
+  selectMarker: (id: string | null) => void
+  addMarker: (time?: number) => void
+  updateMarker: (id: string, patch: Partial<TimelineMarker>) => void
+  moveMarker: (id: string, time: number) => void
+  deleteMarker: (id: string) => void
+  jumpToPrevMarker: () => void
+  jumpToNextMarker: () => void
   importFiles: (files: FileList | File[]) => Promise<void>
   addAssetToTimeline: (assetId: string) => void
   addTextOverlay: () => void
@@ -127,6 +159,7 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     assets: state.assets.map(({ objectUrl: _objectUrl, ...asset }) => asset),
     clips: state.clips,
     tracks: state.tracks,
+    markers: state.markers,
   }
 }
 
@@ -145,10 +178,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   tracks: DEFAULT_TRACKS,
   clips: [],
   clipboard: [],
+  markers: [],
   past: [],
   future: [],
   selectedClipId: null,
   selectedClipIds: [],
+  selectedMarkerId: null,
   playhead: 0,
   playing: false,
   playbackRate: 1,
@@ -165,7 +200,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
   setPlayhead: (time) => {
     const duration = get().duration()
-    set({ playhead: clamp(snapTime(time), 0, duration) })
+    const snapped = snapToMarkerTime(time, get().markers, get().pxPerSecond)
+    set({ playhead: clamp(snapped, 0, duration) })
   },
 
   setPlaying: (playing) => set({ playing, playbackRate: playing ? get().playbackRate : 1 }),
@@ -237,7 +273,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       const nextPrimary = exists
         ? (selectedClipId === id ? nextIds[nextIds.length - 1] ?? null : selectedClipId)
         : id
-      set({ selectedClipIds: nextIds, selectedClipId: nextPrimary })
+      set({ selectedClipIds: nextIds, selectedClipId: nextPrimary, selectedMarkerId: null })
       return
     }
     if (mode === 'range' && selectedClipId) {
@@ -252,11 +288,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         set({
           selectedClipIds: nextIds.length > 0 ? nextIds : [id],
           selectedClipId: id,
+          selectedMarkerId: null,
         })
         return
       }
     }
-    set({ selectedClipId: id, selectedClipIds: [id] })
+    set({ selectedClipId: id, selectedClipIds: [id], selectedMarkerId: null })
   },
 
   selectClips: (ids) => {
@@ -264,8 +301,94 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({
       selectedClipIds: unique,
       selectedClipId: unique[unique.length - 1] ?? null,
+      ...(unique.length > 0 ? { selectedMarkerId: null } : {}),
     })
   },
+
+  selectMarker: (id) => set((state) => ({
+    selectedMarkerId: id,
+    selectedClipId: id ? null : state.selectedClipId,
+    selectedClipIds: id ? [] : state.selectedClipIds,
+  })),
+
+  addMarker: (time) => {
+    const { playhead, markers, duration } = get()
+    const markerTime = clamp(snapTime(time ?? playhead), 0, duration())
+    const marker: TimelineMarker = {
+      id: createId('marker'),
+      time: markerTime,
+      label: `Marker ${markers.length + 1}`,
+      color: DEFAULT_MARKER_COLOR,
+    }
+    set((state) => ({
+      markers: [...state.markers, marker].sort((a, b) => a.time - b.time),
+      selectedMarkerId: marker.id,
+      selectedClipId: null,
+      selectedClipIds: [],
+      statusMessage: `Added ${marker.label}`,
+    }))
+    get().persist()
+  },
+
+  updateMarker: (id, patch) => {
+    set((state) => ({
+      markers: state.markers
+        .map((marker) => {
+          if (marker.id !== id) return marker
+          const next = { ...marker, ...patch }
+          if (patch.time !== undefined) {
+            next.time = Number.isFinite(patch.time) ? Math.max(0, snapTime(patch.time)) : marker.time
+          }
+          return next
+        })
+        .sort((a, b) => a.time - b.time),
+    }))
+    get().persist()
+  },
+
+  moveMarker: (id, time) => {
+    const safeTime = Math.max(0, snapTime(time))
+    set((state) => ({
+      markers: state.markers
+        .map((marker) => (marker.id === id ? { ...marker, time: safeTime } : marker))
+        .sort((a, b) => a.time - b.time),
+    }))
+  },
+
+  deleteMarker: (id) => {
+    set((state) => ({
+      markers: state.markers.filter((marker) => marker.id !== id),
+      selectedMarkerId: state.selectedMarkerId === id ? null : state.selectedMarkerId,
+    }))
+    get().persist()
+  },
+
+  jumpToPrevMarker: () => {
+    const { markers, playhead } = get()
+    const prev = [...markers]
+      .sort((a, b) => a.time - b.time)
+      .reverse()
+      .find((marker) => marker.time < playhead - 0.01)
+    if (!prev) return
+    set({ playing: false, playbackRate: 1, playhead: prev.time, selectedMarkerId: prev.id, selectedClipId: null, selectedClipIds: [] })
+  },
+
+  jumpToNextMarker: () => {
+    const { markers, playhead, duration } = get()
+    const next = [...markers]
+      .sort((a, b) => a.time - b.time)
+      .find((marker) => marker.time > playhead + 0.01)
+    if (!next) return
+    set({
+      playing: false,
+      playbackRate: 1,
+      playhead: clamp(next.time, 0, duration()),
+      selectedMarkerId: next.id,
+      selectedClipId: null,
+      selectedClipIds: [],
+    })
+  },
+
 
   importFiles: async (files) => {
     if (get().busyLabel) return
@@ -320,6 +443,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: [...state.clips, clip],
       selectedClipId: clip.id,
       selectedClipIds: [clip.id],
+      selectedMarkerId: null,
     }))
     get().persist()
   },
@@ -355,6 +479,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: [...state.clips, clip],
       selectedClipId: clip.id,
       selectedClipIds: [clip.id],
+      selectedMarkerId: null,
     }))
     get().persist()
   },
@@ -420,9 +545,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   moveClip: (id, start) => {
+    const { markers, pxPerSecond } = get()
+    const snapped = snapToMarkerTime(start, markers, pxPerSecond)
     set((state) => {
       const clips = state.clips.map((clip) =>
-        clip.id === id ? { ...clip, start: Math.max(0, snapTime(start)) } : clip,
+        clip.id === id ? { ...clip, start: Math.max(0, snapped) } : clip,
       )
       return applyClipEdit(state, clips)
     })
@@ -440,6 +567,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   trimClip: (id, edge, time) => {
+    const { markers, pxPerSecond } = get()
+    const snappedTime = snapToMarkerTime(time, markers, pxPerSecond)
     set((state) => {
       const clips = state.clips.map((clip) => {
         if (clip.id !== id) return clip
@@ -451,7 +580,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
         if (edge === 'start') {
           const maxStart = clip.start + clip.duration - MIN_CLIP_DURATION
-          const nextStart = clamp(time, Math.max(0, clip.start - clip.trimIn), maxStart)
+          const nextStart = clamp(snappedTime, Math.max(0, clip.start - clip.trimIn), maxStart)
           const delta = nextStart - clip.start
           return {
             ...clip,
@@ -461,7 +590,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           }
         }
 
-        const nextEnd = clamp(time, clip.start + MIN_CLIP_DURATION, clip.start + (sourceDuration - clip.trimIn))
+        const nextEnd = clamp(snappedTime, clip.start + MIN_CLIP_DURATION, clip.start + (sourceDuration - clip.trimIn))
         const duration = nextEnd - clip.start
         return {
           ...clip,
@@ -502,6 +631,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: clips.flatMap((item) => (item.id === clip.id ? [left, right] : [item])),
       selectedClipId: right.id,
       selectedClipIds: [right.id],
+      selectedMarkerId: null,
       statusMessage: 'Clip split at playhead',
     }))
     get().persist()
@@ -556,6 +686,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: [...clips, ...pasted],
       selectedClipIds: pastedIds,
       selectedClipId: pastedIds[pastedIds.length - 1] ?? null,
+      selectedMarkerId: null,
       statusMessage: `Pasted ${pasted.length} clip${pasted.length === 1 ? '' : 's'}`,
     }))
     get().persist()
@@ -586,6 +717,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: [...clips, ...duplicated],
       selectedClipIds: dupIds,
       selectedClipId: dupIds[dupIds.length - 1] ?? null,
+      selectedMarkerId: null,
       statusMessage: `Duplicated ${duplicated.length} clip${duplicated.length === 1 ? '' : 's'}`,
     }))
     get().persist()
@@ -730,12 +862,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
       set({
         projectName: 'Sample project',
+        width: PROJECT_WIDTH,
+        height: PROJECT_HEIGHT,
         assets,
         clips,
         past: [],
         future: [],
         selectedClipId: clips[0]?.id ?? null,
         selectedClipIds: clips[0] ? [clips[0].id] : [],
+        selectedMarkerId: null,
         playhead: 0,
         statusMessage: 'Sample project loaded — press Play to preview',
       })
@@ -759,11 +894,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       projectName: 'Untitled project',
       assets: [],
       clips: [],
+      markers: [],
       past: [],
       future: [],
       tracks: DEFAULT_TRACKS,
       selectedClipId: null,
       selectedClipIds: [],
+      selectedMarkerId: null,
       clipboard: [],
       playhead: 0,
       playing: false,
@@ -783,6 +920,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       height: snapshot.height,
       assets,
       clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
+      markers: snapshot.markers ?? [],
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
       hydrated: true,
       statusMessage: assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,

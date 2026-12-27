@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as demo from '../lib/demo'
+import * as idb from '../lib/idb'
+import * as media from '../lib/media'
+import { loadProjectSnapshot } from '../lib/persist'
+import * as wav from '../lib/wav'
 import { DEFAULT_TRACKS, useProjectStore } from './projectStore'
 import { MIN_CLIP_DURATION, type MediaAsset, type TimelineClip } from '../types'
 
@@ -19,8 +24,10 @@ function seedStore(assets: MediaAsset[], clips: TimelineClip[], playhead = 0) {
     clipboard: [],
     past: [],
     future: [],
+    markers: [],
     selectedClipId: clips[0]?.id ?? null,
     selectedClipIds: clips[0] ? [clips[0].id] : [],
+    selectedMarkerId: null,
     playhead,
     playing: false,
     statusMessage: null,
@@ -82,6 +89,36 @@ const sampleImageClip: TimelineClip = {
 describe('projectStore', () => {
   beforeEach(() => {
     seedStore([], [])
+  })
+
+  it.each([
+    [1080, 1080],
+    [1080, 1920],
+  ])('restores and saves the sample aspect after a %dx%d project', async (width, height) => {
+    const audioBlob = new Blob([], { type: 'audio/wav' })
+    const videoBlob = new Blob([], { type: 'video/webm' })
+    const generateVideo = vi.spyOn(demo, 'generateSampleVideoBlob').mockResolvedValue(videoBlob)
+    const generateAudio = vi.spyOn(wav, 'generateToneWav').mockReturnValue(audioBlob)
+    const clearMedia = vi.spyOn(idb, 'clearMediaBlobs').mockResolvedValue()
+    const importMedia = vi.spyOn(media, 'importMediaBlob')
+      .mockResolvedValueOnce({ ...sampleVideoAsset, id: 'sample-audio', kind: 'audio' })
+      .mockResolvedValueOnce(sampleVideoAsset)
+    try {
+      useProjectStore.getState().setCanvasSize(width, height)
+      await useProjectStore.getState().loadSampleProject()
+
+      expect(useProjectStore.getState()).toMatchObject({
+        projectName: 'Sample project',
+        width: 1280,
+        height: 720,
+      })
+      expect(loadProjectSnapshot()).toMatchObject({ width: 1280, height: 720 })
+    } finally {
+      generateVideo.mockRestore()
+      generateAudio.mockRestore()
+      clearMedia.mockRestore()
+      importMedia.mockRestore()
+    }
   })
 
   it('constrains video/audio trimOut to source duration and guards against invalid values', () => {
@@ -423,4 +460,47 @@ it('supports multi-select, group move/delete in one undo step, and copy/paste/du
   expect(useProjectStore.getState().clips).toHaveLength(2)
   useProjectStore.getState().undo()
   expect(useProjectStore.getState().clips).toHaveLength(4)
+})
+
+it('adds, renames, moves, snaps to, jumps between, deletes, and persists timeline markers', async () => {
+  seedStore([], [{ ...sampleVideoClip, kind: 'text', assetId: undefined }], 2.5)
+
+  useProjectStore.getState().addMarker()
+  useProjectStore.getState().addMarker(4.2)
+
+  let state = useProjectStore.getState()
+  expect(state.markers).toHaveLength(2)
+  expect(state.markers[0].time).toBe(2.5)
+  expect(state.markers[1].time).toBe(4.2)
+
+  const firstId = state.markers[0].id
+  useProjectStore.getState().updateMarker(firstId, { label: 'Beat drop', color: '#5eead4' })
+  useProjectStore.getState().moveMarker(firstId, 1.5)
+  useProjectStore.getState().persist()
+
+  state = useProjectStore.getState()
+  expect(state.markers[0]).toMatchObject({ label: 'Beat drop', color: '#5eead4', time: 1.5 })
+
+  // Snaps clip move near marker (within 8px at 80px/s = 0.1s)
+  useProjectStore.getState().moveClip('clip_1', 1.46)
+  expect(useProjectStore.getState().clips[0].start).toBe(1.5)
+
+  // Jumps to next and previous markers
+  useProjectStore.getState().setPlayhead(0)
+  useProjectStore.getState().jumpToNextMarker()
+  expect(useProjectStore.getState().playhead).toBe(1.5)
+  useProjectStore.getState().jumpToNextMarker()
+  expect(useProjectStore.getState().playhead).toBe(4.2)
+  useProjectStore.getState().jumpToPrevMarker()
+  expect(useProjectStore.getState().playhead).toBe(1.5)
+
+  // Persists and restores markers across hydrate
+  useProjectStore.setState({ assets: [], hydrated: false, markers: [] })
+  await useProjectStore.getState().hydrate()
+  expect(useProjectStore.getState().markers).toHaveLength(2)
+  expect(useProjectStore.getState().markers[0]).toMatchObject({ label: 'Beat drop', time: 1.5 })
+
+  // Deletes marker
+  useProjectStore.getState().deleteMarker(firstId)
+  expect(useProjectStore.getState().markers).toHaveLength(1)
 })

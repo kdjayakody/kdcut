@@ -20,6 +20,13 @@ export interface Track {
   name: string
 }
 
+export interface TimelineMarker {
+  id: string
+  time: number
+  label: string
+  color: string
+}
+
 export interface TimelineClip {
   id: string
   trackId: string
@@ -47,6 +54,7 @@ export interface ProjectSnapshot {
   assets: Array<Omit<MediaAsset, 'objectUrl'>>
   clips: TimelineClip[]
   tracks: Track[]
+  markers?: TimelineMarker[]
 }
 
 export interface AspectPreset {

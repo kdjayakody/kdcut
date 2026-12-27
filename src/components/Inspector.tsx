@@ -2,17 +2,65 @@ import { useProjectStore } from '../store/projectStore'
 
 export function Inspector() {
   const clips = useProjectStore((state) => state.clips)
+  const markers = useProjectStore((state) => state.markers)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
+  const selectedMarkerId = useProjectStore((state) => state.selectedMarkerId)
   const updateClip = useProjectStore((state) => state.updateClip)
+  const updateMarker = useProjectStore((state) => state.updateMarker)
+  const deleteMarker = useProjectStore((state) => state.deleteMarker)
   const clip = clips.find((item) => item.id === selectedClipId)
+  const marker = markers.find((item) => item.id === selectedMarkerId)
 
   return (
     <aside className="panel inspector">
       <div className="panel-title">Inspector</div>
       <div className="inspector-body">
-        {!clip ? (
+        {!clip && marker ? (
+          <>
+            <div>
+              <div style={{ fontWeight: 700 }}>{marker.label || 'Marker'}</div>
+              <div style={{ color: 'var(--muted)', fontSize: 12 }}>timeline marker</div>
+            </div>
+            <label className="field">
+              Label
+              <input
+                type="text"
+                data-testid="marker-label-input"
+                value={marker.label}
+                onChange={(event) => updateMarker(marker.id, { label: event.target.value })}
+              />
+            </label>
+            <label className="field">
+              Time (seconds)
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                data-testid="marker-time-input"
+                value={Number(marker.time.toFixed(2))}
+                onChange={(event) => updateMarker(marker.id, { time: Number(event.target.value) })}
+              />
+            </label>
+            <label className="field">
+              Color
+              <input
+                type="color"
+                data-testid="marker-color-input"
+                value={marker.color}
+                onChange={(event) => updateMarker(marker.id, { color: event.target.value })}
+              />
+            </label>
+            <button
+              className="btn"
+              data-testid="delete-marker"
+              onClick={() => deleteMarker(marker.id)}
+            >
+              Delete marker
+            </button>
+          </>
+        ) : !clip ? (
           <p style={{ color: 'var(--muted)', fontSize: 13 }}>
-            Select a clip on the timeline to edit start time, trim, volume, opacity, or text.
+            Select a clip or marker on the timeline to edit its properties.
           </p>
         ) : (
           <>
