@@ -62,6 +62,10 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
           </button>
         </div>
         <div className="shortcut-list">
+          <p className="shortcut-note">
+            Editor shortcuts pause while a text field, slider, or dropdown has focus.
+            Click the timeline to resume shortcuts.
+          </p>
           {SHORTCUTS.map((item) => (
             <div className="shortcut-row" key={item.label}>
               <span>{item.label}</span>

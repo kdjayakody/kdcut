@@ -164,6 +164,71 @@ button {
   background: #ff8266;
 }
 
+.export-menu-wrapper {
+  position: relative;
+}
+
+.export-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 252px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.export-menu-item {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 9px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: 120ms ease;
+}
+
+.export-menu-item:hover,
+.export-menu-item:focus-visible {
+  background: var(--panel-2);
+  border-color: var(--line);
+  outline: none;
+}
+
+.export-menu-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.export-menu-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.export-menu-divider {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 6px;
+}
+
+.export-menu-section {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .media-bin,
 .inspector {
   display: flex;
@@ -465,6 +530,49 @@ button {
   right: 0;
 }
 
+.clip-label {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-fade-ramp {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(5, 6, 10, 0.52);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.clip-fade-ramp.in {
+  left: 0;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.clip-fade-ramp.out {
+  right: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.clip-fade-handle {
+  position: absolute;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #0b0d12;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  cursor: ew-resize;
+  z-index: 2;
+}
+
+.clip-fade-handle:hover {
+  transform: scale(1.15);
+}
+
 .playhead {
   position: absolute;
   top: 0;
@@ -527,6 +635,9 @@ button {
 
 .modal-card {
   width: min(100%, 440px);
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -549,6 +660,11 @@ button {
   flex-direction: column;
   gap: 10px;
   font-size: 13px;
+}
+
+.shortcut-note {
+  margin: 0;
+  line-height: 1.5;
 }
 
 .shortcut-row {

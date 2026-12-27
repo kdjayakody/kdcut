@@ -1,4 +1,5 @@
 import { rulerTicks } from '../lib/ruler'
+import { clampFades, supportsVisualFade } from '../lib/fade'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip } from '../types'
@@ -30,6 +31,7 @@ export function Timeline() {
   const moveClip = useProjectStore((state) => state.moveClip)
   const moveClips = useProjectStore((state) => state.moveClips)
   const trimClip = useProjectStore((state) => state.trimClip)
+  const setClipFade = useProjectStore((state) => state.setClipFade)
   const persist = useProjectStore((state) => state.persist)
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
@@ -55,13 +57,16 @@ export function Timeline() {
   } | null>(null)
   const dragRef = useRef<{
     clipId: string
-    mode: 'move' | 'start' | 'end'
+    mode: 'move' | 'start' | 'end' | 'fade-in' | 'fade-out'
     originX: number
     originStart: number
     originEnd: number
+    originFadeIn: number
+    originFadeOut: number
     groupOrigins: Array<{ id: string; start: number }>
     beforeClips: TimelineClip[]
   } | null>(null)
+  const [markerPreview, setMarkerPreview] = useState<{ id: string; time: number } | null>(null)
   const markerDragRef = useRef<{
     markerId: string
     originX: number
@@ -93,7 +98,14 @@ export function Timeline() {
     const afterClips = useProjectStore.getState().clips
     const changed = drag.beforeClips.some((before) => {
       const after = afterClips.find((item) => item.id === before.id)
-      return !after || before.start !== after.start || before.trimIn !== after.trimIn || before.trimOut !== after.trimOut
+      return (
+        !after ||
+        before.start !== after.start ||
+        before.trimIn !== after.trimIn ||
+        before.trimOut !== after.trimOut ||
+        (before.fadeIn ?? 0) !== (after.fadeIn ?? 0) ||
+        (before.fadeOut ?? 0) !== (after.fadeOut ?? 0)
+      )
     })
     if (!changed) return
     commitHistorySnapshot(drag.beforeClips)
@@ -288,7 +300,7 @@ export function Timeline() {
                 title={`${marker.label} (${marker.time.toFixed(2)}s)`}
                 aria-label={`${marker.label} at ${marker.time.toFixed(2)} s`}
                 style={{
-                  left: 148 + marker.time * pxPerSecond,
+                  left: 148 + (markerPreview?.id === marker.id ? markerPreview.time : marker.time) * pxPerSecond,
                   ['--marker-color' as string]: marker.color,
                 }}
                 onPointerDown={(event) => {
@@ -307,9 +319,12 @@ export function Timeline() {
                   if (!drag || drag.markerId !== marker.id) return
                   const deltaPx = event.clientX - drag.originX
                   if (Math.abs(deltaPx) > 2) drag.moved = true
-                  moveMarker(marker.id, drag.originTime + deltaPx / pxPerSecond)
+                  if (drag.moved) {
+                    setMarkerPreview({ id: marker.id, time: Math.max(0, drag.originTime + deltaPx / pxPerSecond) })
+                  }
                 }}
-                onPointerUp={() => {
+                onPointerUp={(event) => {
+                  setMarkerPreview(null)
                   const drag = markerDragRef.current
                   markerDragRef.current = null
                   if (!drag) return
@@ -317,13 +332,12 @@ export function Timeline() {
                     setPlaying(false)
                     setPlayhead(marker.time)
                   } else {
-                    persist()
+                    moveMarker(marker.id, drag.originTime + (event.clientX - drag.originX) / pxPerSecond)
                   }
                 }}
                 onPointerCancel={() => {
-                  const drag = markerDragRef.current
                   markerDragRef.current = null
-                  if (drag?.moved) persist()
+                  setMarkerPreview(null)
                 }}
               >
                 <span className="timeline-marker-label">{marker.label}</span>
@@ -360,6 +374,13 @@ export function Timeline() {
                   .filter((clip) => clip.trackId === track.id)
                   .map((clip) => {
                     const isSelected = selectedClipIds.includes(clip.id) || selectedClipId === clip.id
+                    const hasVisualFade = supportsVisualFade(clip.kind)
+                    const { fadeIn, fadeOut } = hasVisualFade
+                      ? clampFades(clip.fadeIn, clip.fadeOut, clip.duration)
+                      : { fadeIn: 0, fadeOut: 0 }
+                    const clipWidthPx = Math.max(clip.duration * pxPerSecond, 16)
+                    const fadeInPx = Math.min(fadeIn * pxPerSecond, clipWidthPx)
+                    const fadeOutPx = Math.min(fadeOut * pxPerSecond, clipWidthPx)
                     return (
                     <button
                       type="button"
@@ -378,7 +399,7 @@ export function Timeline() {
                       data-testid={`clip-${clip.kind}`}
                       style={{
                         left: clip.start * pxPerSecond,
-                        width: Math.max(clip.duration * pxPerSecond, 16),
+                        width: clipWidthPx,
                         background: clipColor(clip),
                       }}
                       onPointerDown={(event) => {
@@ -394,11 +415,17 @@ export function Timeline() {
                         if (modeModifier !== 'replace') return
 
                         const target = event.target as HTMLElement
-                        const mode = target.dataset.handle === 'start'
-                          ? 'start'
-                          : target.dataset.handle === 'end'
-                            ? 'end'
-                            : 'move'
+                        const handle = target.dataset.handle
+                        const mode =
+                          handle === 'fade-in'
+                            ? 'fade-in'
+                            : handle === 'fade-out'
+                              ? 'fade-out'
+                              : handle === 'start'
+                                ? 'start'
+                                : handle === 'end'
+                                  ? 'end'
+                                  : 'move'
                         const activeIds = isSelected && selectedClipIds.length > 0 ? selectedClipIds : [clip.id]
                         const groupOrigins = clips
                           .filter((item) => activeIds.includes(item.id))
@@ -409,6 +436,8 @@ export function Timeline() {
                           originX: event.clientX,
                           originStart: clip.start,
                           originEnd: clip.start + clip.duration,
+                          originFadeIn: fadeIn,
+                          originFadeOut: fadeOut,
                           groupOrigins,
                           beforeClips: clips.map((item) => ({ ...item })),
                         }
@@ -433,15 +462,57 @@ export function Timeline() {
                           }
                         } else if (drag.mode === 'start') {
                           trimClip(clip.id, 'start', drag.originStart + delta)
-                        } else {
+                        } else if (drag.mode === 'end') {
                           trimClip(clip.id, 'end', drag.originEnd + delta)
+                        } else if (drag.mode === 'fade-in') {
+                          setClipFade(clip.id, 'in', drag.originFadeIn + delta)
+                        } else {
+                          setClipFade(clip.id, 'out', drag.originFadeOut - delta)
                         }
                       }}
                       onPointerUp={finishDrag}
                       onPointerCancel={finishDrag}
                     >
+                      {hasVisualFade && fadeInPx > 0 ? (
+                        <span
+                          className="clip-fade-ramp in"
+                          aria-hidden="true"
+                          style={{ width: fadeInPx }}
+                        />
+                      ) : null}
+                      {hasVisualFade && fadeOutPx > 0 ? (
+                        <span
+                          className="clip-fade-ramp out"
+                          aria-hidden="true"
+                          style={{ width: fadeOutPx }}
+                        />
+                      ) : null}
                       <span className="clip-handle start" data-handle="start" />
-                      {clip.kind === 'text' ? clip.text : clip.name}
+                      {hasVisualFade ? (
+                        <span
+                          className="clip-fade-handle in"
+                          data-handle="fade-in"
+                          data-testid="fade-in-handle"
+                          title={`Drag to adjust fade in (${fadeIn.toFixed(2)}s)`}
+                          style={{
+                            left: `clamp(0px, ${fadeInPx - 6}px, calc(100% - 12px))`,
+                          }}
+                        />
+                      ) : null}
+                      <span className="clip-label">
+                        {clip.kind === 'text' ? clip.text : clip.name}
+                      </span>
+                      {hasVisualFade ? (
+                        <span
+                          className="clip-fade-handle out"
+                          data-handle="fade-out"
+                          data-testid="fade-out-handle"
+                          title={`Drag to adjust fade out (${fadeOut.toFixed(2)}s)`}
+                          style={{
+                            right: `clamp(0px, ${fadeOutPx - 6}px, calc(100% - 12px))`,
+                          }}
+                        />
+                      ) : null}
                       <span className="clip-handle end" data-handle="end" />
                     </button>
                     )

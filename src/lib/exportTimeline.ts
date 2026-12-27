@@ -1,6 +1,22 @@
-import { MediaRuntime } from '../engine/runtime'
+import { MediaRuntime, mediaRuntime } from '../engine/runtime'
 import { extensionForMime, pickRecorderMimeType } from './mime'
+import { formatTimecode } from './time'
 import type { MediaAsset, TimelineClip } from '../types'
+
+export type FrameFormat = 'png' | 'jpeg'
+
+export interface ExportFrameOptions {
+  projectName: string
+  clips: TimelineClip[]
+  assets: MediaAsset[]
+  playhead: number
+  width: number
+  height: number
+  volume: number
+  muted: boolean
+  format: FrameFormat
+  runtime?: Pick<MediaRuntime, 'sync' | 'waitForFrame' | 'draw'>
+}
 
 export interface ExportOptions {
   clips: TimelineClip[]
@@ -181,6 +197,81 @@ export async function exportTimeline(
     canvasStream?.getTracks().forEach((track) => track.stop())
     audioMix.cleanup()
     exportRuntime.dispose()
+  }
+}
+
+function stripControlChars(value: string): string {
+  return Array.from(value, (char) => {
+    const code = char.charCodeAt(0)
+    return code < 32 || code === 127 ? ' ' : char
+  }).join('')
+}
+
+export function buildFrameFilename(
+  projectName: string,
+  playhead: number,
+  format: FrameFormat,
+): string {
+  const safeProject =
+    stripControlChars(projectName)
+      .trim()
+      .replace(/[<>:"/\\|?*\s]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^[.-]+|[.-]+$/g, '') || 'kdcut-project'
+  const safePlayhead = Number.isFinite(playhead) ? playhead : 0
+  const timecode = formatTimecode(safePlayhead).replace(/:/g, '-')
+  const extension = format === 'jpeg' ? 'jpg' : 'png'
+  return `${safeProject}-${timecode}.${extension}`
+}
+
+export async function exportCurrentFrame(
+  options: ExportFrameOptions,
+): Promise<{ blob: Blob; filename: string }> {
+  const canvas = document.createElement('canvas')
+  canvas.width = options.width
+  canvas.height = options.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas is not available')
+
+  const runtime = options.runtime ?? mediaRuntime
+  runtime.sync(
+    options.clips,
+    options.assets,
+    options.playhead,
+    false,
+    options.volume,
+    options.muted,
+  )
+  await runtime.waitForFrame(options.clips, options.assets, options.playhead)
+  runtime.draw(
+    ctx,
+    options.clips,
+    options.assets,
+    options.playhead,
+    options.width,
+    options.height,
+  )
+
+  const mimeType = options.format === 'jpeg' ? 'image/jpeg' : 'image/png'
+  const quality = options.format === 'jpeg' ? 0.92 : undefined
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) {
+          resolve(result)
+        } else {
+          reject(new Error(`Could not export frame as ${options.format.toUpperCase()}.`))
+        }
+      },
+      mimeType,
+      quality,
+    )
+  })
+
+  return {
+    blob,
+    filename: buildFrameFilename(options.projectName, options.playhead, options.format),
   }
 }
 

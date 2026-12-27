@@ -1,4 +1,5 @@
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
+import { clampFades, supportsVisualFade } from './fade'
 import { loadMediaBlob } from './idb'
 import type { MediaAsset, ProjectSnapshot } from '../types'
 
@@ -38,6 +39,14 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
     for (const clip of parsed.clips) {
       const start = typeof clip.start === 'string' ? Number(clip.start) : clip.start
       clip.start = Number.isFinite(start) && start >= 0 ? start : 0
+      if (supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)) {
+        const rawIn = typeof clip.fadeIn === 'string' ? Number(clip.fadeIn) : clip.fadeIn
+        const rawOut = typeof clip.fadeOut === 'string' ? Number(clip.fadeOut) : clip.fadeOut
+        const duration = typeof clip.duration === 'string' ? Number(clip.duration) : clip.duration
+        const clamped = clampFades(rawIn, rawOut, duration)
+        clip.fadeIn = clamped.fadeIn
+        clip.fadeOut = clamped.fadeOut
+      }
     }
     if (parsed.markers !== undefined) {
       if (Array.isArray(parsed.markers)) {

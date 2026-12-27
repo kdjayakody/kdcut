@@ -1,13 +1,19 @@
-import { downloadBlob, exportTimeline } from '../lib/exportTimeline'
+import { useEffect, useRef, useState } from 'react'
+import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS } from '../types'
 
 export function Header() {
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const menuContainerRef = useRef<HTMLDivElement>(null)
+  const exportButtonRef = useRef<HTMLButtonElement>(null)
+
   const projectName = useProjectStore((state) => state.projectName)
   const clips = useProjectStore((state) => state.clips)
   const assets = useProjectStore((state) => state.assets)
   const width = useProjectStore((state) => state.width)
   const height = useProjectStore((state) => state.height)
+  const playhead = useProjectStore((state) => state.playhead)
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
   const duration = useProjectStore((state) => state.duration)
@@ -23,11 +29,67 @@ export function Header() {
   const setStatusMessage = useProjectStore((state) => state.setStatusMessage)
 
   const exporting = exportProgress !== null
+  const disabled = exporting || Boolean(busyLabel)
+  const menuVisible = exportMenuOpen && !disabled
   const activePresetId =
     ASPECT_PRESETS.find((preset) => preset.width === width && preset.height === height)?.id ??
     ASPECT_PRESETS[0].id
 
+  useEffect(() => {
+    return useProjectStore.subscribe((state, prev) => {
+      const nowDisabled = state.exportProgress !== null || Boolean(state.busyLabel)
+      const wasDisabled = prev.exportProgress !== null || Boolean(prev.busyLabel)
+      if (nowDisabled && !wasDisabled) {
+        setExportMenuOpen(false)
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!menuVisible) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (!menuContainerRef.current?.contains(event.target as Node)) {
+        setExportMenuOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setExportMenuOpen(false)
+        exportButtonRef.current?.focus()
+      }
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuVisible])
+
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    )
+    if (items.length === 0) return
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      items[(currentIndex + 1) % items.length].focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      items[(currentIndex - 1 + items.length) % items.length].focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0].focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items[items.length - 1].focus()
+    }
+  }
+
   const onExport = async () => {
+    setExportMenuOpen(false)
     if (clips.length === 0) {
       setStatusMessage('Add clips to the timeline before exporting.')
       return
@@ -54,6 +116,36 @@ export function Header() {
     } finally {
       setBusyLabel(null)
       setExportProgress(null)
+    }
+  }
+
+  const onExportFrame = async (format: FrameFormat) => {
+    setExportMenuOpen(false)
+    if (clips.length === 0) {
+      setStatusMessage('Add clips to the timeline before exporting a frame.')
+      return
+    }
+    setPlaying(false)
+    setBusyLabel(`Saving ${format.toUpperCase()} frame…`)
+    try {
+      const result = await exportCurrentFrame({
+        projectName,
+        clips,
+        assets,
+        playhead,
+        width,
+        height,
+        volume,
+        muted,
+        format,
+      })
+      downloadBlob(result.blob, result.filename)
+      setStatusMessage(`Exported ${result.filename}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Frame export failed'
+      setStatusMessage(message)
+    } finally {
+      setBusyLabel(null)
     }
   }
 
@@ -109,14 +201,78 @@ export function Header() {
             </option>
           ))}
         </select>
-        <button
-          className="btn btn-primary"
-          data-testid="export-button"
-          onClick={() => void onExport()}
-          disabled={exporting || Boolean(busyLabel)}
-        >
-          Export
-        </button>
+        <div className="export-menu-wrapper" ref={menuContainerRef}>
+          <button
+            ref={exportButtonRef}
+            type="button"
+            className="btn btn-primary"
+            data-testid="export-button"
+            aria-haspopup="menu"
+            aria-expanded={menuVisible}
+            aria-controls={menuVisible ? 'export-menu' : undefined}
+            onClick={() => setExportMenuOpen((open) => !open)}
+            disabled={disabled}
+          >
+            Export {menuVisible ? '▴' : '▾'}
+          </button>
+          {menuVisible ? (
+            <div
+              id="export-menu"
+              className="export-menu"
+              role="menu"
+              aria-label="Export options"
+              data-testid="export-menu"
+              onKeyDown={onMenuKeyDown}
+            >
+              <button
+                type="button"
+                className="export-menu-item"
+                role="menuitem"
+                data-testid="export-video-option"
+                onClick={() => void onExport()}
+              >
+                <span className="export-menu-title">Export video</span>
+                <span className="export-menu-hint">
+                  Full timeline · WebM / MP4 · saved locally
+                </span>
+              </button>
+              <div className="export-menu-divider" role="separator" />
+              <div role="group" aria-labelledby="export-frame-heading">
+                <div
+                  id="export-frame-heading"
+                  className="export-menu-section"
+                  role="presentation"
+                >
+                  Export current frame
+                </div>
+                <button
+                  type="button"
+                  className="export-menu-item"
+                  role="menuitem"
+                  data-testid="export-frame-png-option"
+                  onClick={() => void onExportFrame('png')}
+                >
+                  <span className="export-menu-title">PNG still image</span>
+                  <span className="export-menu-hint">
+                    Sharpest quality · {width}×{height} · at playhead
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="export-menu-item"
+                  role="menuitem"
+                  data-testid="export-frame-jpeg-option"
+                  onClick={() => void onExportFrame('jpeg')}
+                >
+                  <span className="export-menu-title">JPEG still image</span>
+                  <span className="export-menu-hint">
+                    Smaller file · {width}×{height} · at playhead
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
       </div>
     </header>
   )

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createId } from '../lib/ids'
+import { clampFadeDuration, clampFades, supportsVisualFade } from '../lib/fade'
 import { generateSampleVideoBlob } from '../lib/demo'
 import { importMediaBlob, importMediaFile } from '../lib/media'
 import {
@@ -55,7 +56,24 @@ function cloneClips(clips: TimelineClip[]): TimelineClip[] {
   return clips.map((clip) => ({ ...clip }))
 }
 
-function appendHistory(past: TimelineClip[][], snapshot: TimelineClip[]): TimelineClip[][] {
+type MarkerEdit = { markers: TimelineMarker[]; session?: symbol }
+type HistoryEntry = TimelineClip[] | { width: number; height: number } | MarkerEdit
+
+function recordMarkers(state: EditorState, session?: symbol) {
+  const last = state.past[state.past.length - 1]
+  const grouped = session && last && 'markers' in last && last.session === session
+  return {
+    past: grouped ? state.past : appendHistory(state.past, { markers: state.markers, session }),
+    future: [],
+  }
+}
+
+function restoreMarkers(state: EditorState, entry: MarkerEdit) {
+  const selected = entry.markers.some((marker) => marker.id === state.selectedMarkerId)
+  return { markers: entry.markers, selectedMarkerId: selected ? state.selectedMarkerId : null }
+}
+
+function appendHistory(past: HistoryEntry[], snapshot: HistoryEntry): HistoryEntry[] {
   const next = [...past, snapshot]
   return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next
 }
@@ -89,8 +107,8 @@ interface EditorState {
   clips: TimelineClip[]
   clipboard: TimelineClip[]
   markers: TimelineMarker[]
-  past: TimelineClip[][]
-  future: TimelineClip[][]
+  past: HistoryEntry[]
+  future: HistoryEntry[]
   selectedClipId: string | null
   selectedClipIds: string[]
   selectedMarkerId: string | null
@@ -120,7 +138,7 @@ interface EditorState {
   selectClips: (ids: string[]) => void
   selectMarker: (id: string | null) => void
   addMarker: (time?: number) => void
-  updateMarker: (id: string, patch: Partial<TimelineMarker>) => void
+  updateMarker: (id: string, patch: Partial<TimelineMarker>, session?: symbol) => void
   moveMarker: (id: string, time: number) => void
   deleteMarker: (id: string) => void
   jumpToPrevMarker: () => void
@@ -132,6 +150,7 @@ interface EditorState {
   moveClip: (id: string, start: number) => void
   moveClips: (updates: Array<{ id: string; start: number }>) => void
   trimClip: (id: string, edge: 'start' | 'end', time: number) => void
+  setClipFade: (id: string, edge: 'in' | 'out', seconds: number) => void
   splitSelected: () => void
   deleteSelected: () => void
   copySelected: () => void
@@ -255,7 +274,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   })),
 
   setCanvasSize: (width, height) => {
-    set({ width, height })
+    const state = get()
+    if (state.width === width && state.height === height) return
+    set({
+      width, height,
+      past: appendHistory(state.past, { width: state.width, height: state.height }),
+      future: [],
+    })
     get().persist()
   },
 
@@ -321,6 +346,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       color: DEFAULT_MARKER_COLOR,
     }
     set((state) => ({
+      ...recordMarkers(state),
       markers: [...state.markers, marker].sort((a, b) => a.time - b.time),
       selectedMarkerId: marker.id,
       selectedClipId: null,
@@ -330,33 +356,27 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     get().persist()
   },
 
-  updateMarker: (id, patch) => {
-    set((state) => ({
-      markers: state.markers
-        .map((marker) => {
-          if (marker.id !== id) return marker
-          const next = { ...marker, ...patch }
-          if (patch.time !== undefined) {
-            next.time = Number.isFinite(patch.time) ? Math.max(0, snapTime(patch.time)) : marker.time
-          }
-          return next
-        })
-        .sort((a, b) => a.time - b.time),
-    }))
+  updateMarker: (id, patch, session) => {
+    const state = get()
+    const marker = state.markers.find((item) => item.id === id)
+    if (!marker) return
+    const next = { ...marker, ...patch, id }
+    next.time = patch.time !== undefined && Number.isFinite(patch.time)
+      ? Math.max(0, snapTime(patch.time)) : marker.time
+    if (next.time === marker.time && next.label === marker.label && next.color === marker.color) return
+    set({
+      ...recordMarkers(state, session),
+      markers: state.markers.map((item) => item.id === id ? next : item).sort((a, b) => a.time - b.time),
+    })
     get().persist()
   },
 
-  moveMarker: (id, time) => {
-    const safeTime = Math.max(0, snapTime(time))
-    set((state) => ({
-      markers: state.markers
-        .map((marker) => (marker.id === id ? { ...marker, time: safeTime } : marker))
-        .sort((a, b) => a.time - b.time),
-    }))
-  },
+  moveMarker: (id, time) => get().updateMarker(id, { time }),
 
   deleteMarker: (id) => {
+    if (!get().markers.some((marker) => marker.id === id)) return
     set((state) => ({
+      ...recordMarkers(state),
       markers: state.markers.filter((marker) => marker.id !== id),
       selectedMarkerId: state.selectedMarkerId === id ? null : state.selectedMarkerId,
     }))
@@ -531,7 +551,47 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           next.trimOut = clamp(rawOut, next.trimIn + MIN_CLIP_DURATION, sourceDuration)
           next.duration = next.trimOut - next.trimIn
         }
-        const changed = (Object.keys(next) as (keyof TimelineClip)[]).some((key) => next[key] !== clip[key])
+        const touchesFade =
+          patch.fadeIn !== undefined ||
+          patch.fadeOut !== undefined ||
+          clip.fadeIn !== undefined ||
+          clip.fadeOut !== undefined
+        if (supportsVisualFade(clip.kind) && touchesFade) {
+          const prevIn = clip.fadeIn ?? 0
+          const prevOut = clip.fadeOut ?? 0
+          if (patch.fadeIn !== undefined && patch.fadeOut === undefined) {
+            const nextIn = clampFadeDuration(
+              Number.isFinite(patch.fadeIn) ? patch.fadeIn : prevIn,
+              next.duration,
+            )
+            next.fadeIn = nextIn
+            next.fadeOut = clampFadeDuration(prevOut, next.duration - nextIn)
+          } else if (patch.fadeOut !== undefined && patch.fadeIn === undefined) {
+            const nextOut = clampFadeDuration(
+              Number.isFinite(patch.fadeOut) ? patch.fadeOut : prevOut,
+              next.duration,
+            )
+            next.fadeOut = nextOut
+            next.fadeIn = clampFadeDuration(prevIn, next.duration - nextOut)
+          } else {
+            const rawIn =
+              patch.fadeIn !== undefined && Number.isFinite(patch.fadeIn) ? patch.fadeIn : prevIn
+            const rawOut =
+              patch.fadeOut !== undefined && Number.isFinite(patch.fadeOut) ? patch.fadeOut : prevOut
+            const clamped = clampFades(rawIn, rawOut, next.duration)
+            next.fadeIn = clamped.fadeIn
+            next.fadeOut = clamped.fadeOut
+          }
+        } else if (!supportsVisualFade(clip.kind)) {
+          next.fadeIn = clip.fadeIn
+          next.fadeOut = clip.fadeOut
+        }
+        const changed = (Object.keys(next) as (keyof TimelineClip)[]).some((key) => {
+          if (key === 'fadeIn' || key === 'fadeOut') {
+            return (next[key] ?? 0) !== (clip[key] ?? 0)
+          }
+          return next[key] !== clip[key]
+        })
         return changed ? next : clip
       })
       if (clips.every((clip, index) => clip === state.clips[index])) return state
@@ -582,23 +642,53 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           const maxStart = clip.start + clip.duration - MIN_CLIP_DURATION
           const nextStart = clamp(snappedTime, Math.max(0, clip.start - clip.trimIn), maxStart)
           const delta = nextStart - clip.start
+          const nextDuration = clip.duration - delta
+          const fades =
+            supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
+              ? clampFades(clip.fadeIn, clip.fadeOut, nextDuration)
+              : undefined
           return {
             ...clip,
             start: nextStart,
             trimIn: clip.trimIn + delta,
-            duration: clip.duration - delta,
+            duration: nextDuration,
+            ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
           }
         }
 
         const nextEnd = clamp(snappedTime, clip.start + MIN_CLIP_DURATION, clip.start + (sourceDuration - clip.trimIn))
         const duration = nextEnd - clip.start
+        const fades =
+          supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
+            ? clampFades(clip.fadeIn, clip.fadeOut, duration)
+            : undefined
         return {
           ...clip,
           duration,
           trimOut: clip.trimIn + duration,
+          ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
         }
       })
       return applyClipEdit(state, clips)
+    })
+  },
+
+  setClipFade: (id, edge, seconds) => {
+    set((state) => {
+      const clips = state.clips.map((clip) => {
+        if (clip.id !== id || !supportsVisualFade(clip.kind)) return clip
+        const prevIn = clip.fadeIn ?? 0
+        const prevOut = clip.fadeOut ?? 0
+        if (edge === 'in') {
+          const nextIn = clampFadeDuration(seconds, Math.max(0, clip.duration - prevOut))
+          if (nextIn === prevIn && clip.fadeIn !== undefined) return clip
+          return { ...clip, fadeIn: nextIn }
+        }
+        const nextOut = clampFadeDuration(seconds, Math.max(0, clip.duration - prevIn))
+        if (nextOut === prevOut && clip.fadeOut !== undefined) return clip
+        return { ...clip, fadeOut: nextOut }
+      })
+      return { clips }
     })
   },
 
@@ -613,17 +703,26 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       set({ statusMessage: `Each side of the split must be at least ${MIN_CLIP_DURATION} s long.` })
       return
     }
+    const hasFades =
+      supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
+    const rightDuration = clip.duration - offset
     const left: TimelineClip = {
       ...clip,
       duration: offset,
       trimOut: clip.trimIn + offset,
+      ...(hasFades
+        ? { fadeIn: clampFadeDuration(clip.fadeIn, offset), fadeOut: 0 }
+        : {}),
     }
     const right: TimelineClip = {
       ...clip,
       id: createId('clip'),
       start: playhead,
-      duration: clip.duration - offset,
+      duration: rightDuration,
       trimIn: clip.trimIn + offset,
+      ...(hasFades
+        ? { fadeIn: 0, fadeOut: clampFadeDuration(clip.fadeOut, rightDuration) }
+        : {}),
     }
     set((state) => ({
       past: appendHistory(state.past, cloneClips(state.clips)),
@@ -735,6 +834,23 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (past.length === 0) return
     const previous = past[past.length - 1]
     const nextPast = past.slice(0, -1)
+    if ('markers' in previous) {
+      const current = { markers: get().markers }
+      set({
+        ...restoreMarkers(get(), previous),
+        past: nextPast, future: [current, ...get().future].slice(0, MAX_HISTORY),
+        statusMessage: 'Undid marker edit',
+      })
+      get().persist()
+      return
+    }
+    if (!Array.isArray(previous)) {
+      const { width, height, future } = get()
+      const current = { width, height }
+      set({ ...previous, past: nextPast, future: [current, ...future].slice(0, MAX_HISTORY), statusMessage: 'Undid canvas resize' })
+      get().persist()
+      return
+    }
     const restored = previous.length === clips.length + 1
       ? previous.find((clip, index) => clip.id !== clips[index]?.id)
       : undefined
@@ -756,6 +872,23 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { future, clips, selectedClipId } = get()
     if (future.length === 0) return
     const [next, ...rest] = future
+    if ('markers' in next) {
+      const current = { markers: get().markers }
+      set({
+        ...restoreMarkers(get(), next),
+        past: appendHistory(get().past, current), future: rest,
+        statusMessage: 'Redid marker edit',
+      })
+      get().persist()
+      return
+    }
+    if (!Array.isArray(next)) {
+      const { width, height, past } = get()
+      const current = { width, height }
+      set({ ...next, past: appendHistory(past, current), future: rest, statusMessage: 'Redid canvas resize' })
+      get().persist()
+      return
+    }
     const nextPrimary = next.some((clip) => clip.id === selectedClipId) ? selectedClipId : null
     set((state) => ({
       ...applyClipEdit(state, cloneClips(next)),
