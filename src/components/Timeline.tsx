@@ -1,5 +1,5 @@
 import { rulerTicks } from '../lib/ruler'
-import { useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip } from '../types'
 
@@ -17,10 +17,13 @@ export function Timeline() {
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
   const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
+  const selectedClipIds = useProjectStore((state) => state.selectedClipIds)
   const selectClip = useProjectStore((state) => state.selectClip)
+  const selectClips = useProjectStore((state) => state.selectClips)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
   const moveClip = useProjectStore((state) => state.moveClip)
+  const moveClips = useProjectStore((state) => state.moveClips)
   const trimClip = useProjectStore((state) => state.trimClip)
   const persist = useProjectStore((state) => state.persist)
   const splitSelected = useProjectStore((state) => state.splitSelected)
@@ -38,12 +41,20 @@ export function Timeline() {
     [clips],
   )
   const laneWidth = Math.max(totalDuration * pxPerSecond + 240, 800)
+  const innerRef = useRef<HTMLDivElement>(null)
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const marqueeRef = useRef<{
+    originX: number
+    originY: number
+    moved: boolean
+  } | null>(null)
   const dragRef = useRef<{
     clipId: string
     mode: 'move' | 'start' | 'end'
     originX: number
     originStart: number
     originEnd: number
+    groupOrigins: Array<{ id: string; start: number }>
     beforeClips: TimelineClip[]
   } | null>(null)
 
@@ -53,11 +64,12 @@ export function Timeline() {
     const drag = dragRef.current
     dragRef.current = null
     if (!drag) return
-    const before = drag.beforeClips.find((item) => item.id === drag.clipId)
-    const after = useProjectStore.getState().clips.find((item) => item.id === drag.clipId)
-    if (!before || !after) return
-    // A drag against a limit or back to its origin must preserve redo.
-    if (before.start === after.start && before.trimIn === after.trimIn && before.trimOut === after.trimOut) return
+    const afterClips = useProjectStore.getState().clips
+    const changed = drag.beforeClips.some((before) => {
+      const after = afterClips.find((item) => item.id === before.id)
+      return !after || before.start !== after.start || before.trimIn !== after.trimIn || before.trimOut !== after.trimOut
+    })
+    if (!changed) return
     commitHistorySnapshot(drag.beforeClips)
     persist()
   }
@@ -102,7 +114,7 @@ export function Timeline() {
         <button className="btn" data-testid="split-clip" disabled={!selectedClipId} onClick={splitSelected}>
           Split at playhead
         </button>
-        <button className="btn" data-testid="delete-clip" disabled={!selectedClipId} onClick={deleteSelected}>
+        <button className="btn" data-testid="delete-clip" disabled={selectedClipIds.length === 0 && !selectedClipId} onClick={deleteSelected}>
           Delete
         </button>
         <button className="btn" data-testid="add-text" onClick={addTextOverlay}>
@@ -151,7 +163,58 @@ export function Timeline() {
         </span>
       </div>
       <div className="timeline-scroll" ref={scrollRef}>
-        <div className="timeline-inner" style={{ width: laneWidth + 148 }}>
+        <div
+          className="timeline-inner"
+          ref={innerRef}
+          style={{ width: laneWidth + 148 }}
+          onPointerMove={(event) => {
+            const box = marqueeRef.current
+            const inner = innerRef.current
+            if (!box || !inner) return
+            const rect = inner.getBoundingClientRect()
+            const curX = event.clientX - rect.left
+            const curY = event.clientY - rect.top
+            if (Math.hypot(curX - box.originX, curY - box.originY) > 4) {
+              box.moved = true
+            }
+            if (!box.moved) return
+            const x = Math.min(box.originX, curX)
+            const y = Math.min(box.originY, curY)
+            const w = Math.abs(curX - box.originX)
+            const h = Math.abs(curY - box.originY)
+            setMarquee({ x, y, w, h })
+            const selStart = Math.max(0, (x - 148) / pxPerSecond)
+            const selEnd = Math.max(0, (x + w - 148) / pxPerSecond)
+            const matching: string[] = []
+            tracks.forEach((track, index) => {
+              const trackTop = 28 + index * 56
+              const trackBottom = trackTop + 56
+              if (y + h < trackTop || y > trackBottom) return
+              for (const clip of clips) {
+                if (clip.trackId !== track.id) continue
+                if (clip.start + clip.duration >= selStart && clip.start <= selEnd) {
+                  matching.push(clip.id)
+                }
+              }
+            })
+            selectClips(matching)
+          }}
+          onPointerUp={() => {
+            marqueeRef.current = null
+            setMarquee(null)
+          }}
+          onPointerCancel={() => {
+            marqueeRef.current = null
+            setMarquee(null)
+          }}
+        >
+          {marquee ? (
+            <div
+              className="marquee-box"
+              data-testid="marquee-box"
+              style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+            />
+          ) : null}
           <div
             className="playhead"
             style={{ left: 148 + playhead * pxPerSecond }}
@@ -195,18 +258,28 @@ export function Timeline() {
                   selectClip(null)
                   setPlaying(false)
                   setPlayhead(timeFromEvent(event, event.currentTarget))
+                  const inner = innerRef.current
+                  if (inner) {
+                    const rect = inner.getBoundingClientRect()
+                    marqueeRef.current = {
+                      originX: event.clientX - rect.left,
+                      originY: event.clientY - rect.top,
+                      moved: false,
+                    }
+                  }
                 }}
               >
                 {clips
                   .filter((clip) => clip.trackId === track.id)
-                  .map((clip) => (
+                  .map((clip) => {
+                    const isSelected = selectedClipIds.includes(clip.id) || selectedClipId === clip.id
+                    return (
                     <button
                       type="button"
-                      aria-pressed={selectedClipId === clip.id}
+                      aria-pressed={isSelected}
                       aria-label={`${clip.text?.trim() || clip.name}, ${clip.kind} at ${clip.start.toFixed(2)} s`}
-                      onClick={() => selectClip(clip.id)}
                       key={clip.id}
-                      className={`clip ${selectedClipId === clip.id ? 'selected' : ''}`}
+                      className={`clip ${isSelected ? 'selected' : ''}`}
                       data-testid={`clip-${clip.kind}`}
                       style={{
                         left: clip.start * pxPerSecond,
@@ -215,19 +288,33 @@ export function Timeline() {
                       }}
                       onPointerDown={(event) => {
                         event.stopPropagation()
-                        selectClip(clip.id)
+                        const modeModifier = event.shiftKey
+                          ? 'range'
+                          : (event.metaKey || event.ctrlKey)
+                            ? 'toggle'
+                            : 'replace'
+                        if (modeModifier !== 'replace' || !isSelected) {
+                          selectClip(clip.id, modeModifier)
+                        }
+                        if (modeModifier !== 'replace') return
+
                         const target = event.target as HTMLElement
                         const mode = target.dataset.handle === 'start'
                           ? 'start'
                           : target.dataset.handle === 'end'
                             ? 'end'
                             : 'move'
+                        const activeIds = isSelected && selectedClipIds.length > 0 ? selectedClipIds : [clip.id]
+                        const groupOrigins = clips
+                          .filter((item) => activeIds.includes(item.id))
+                          .map((item) => ({ id: item.id, start: item.start }))
                         dragRef.current = {
                           clipId: clip.id,
                           mode,
                           originX: event.clientX,
                           originStart: clip.start,
                           originEnd: clip.start + clip.duration,
+                          groupOrigins,
                           beforeClips: clips.map((item) => ({ ...item })),
                         }
                         event.currentTarget.setPointerCapture(event.pointerId)
@@ -237,7 +324,18 @@ export function Timeline() {
                         if (!drag || drag.clipId !== clip.id) return
                         const delta = (event.clientX - drag.originX) / pxPerSecond
                         if (drag.mode === 'move') {
-                          moveClip(clip.id, drag.originStart + delta)
+                          if (drag.groupOrigins.length > 1) {
+                            const minOrigin = Math.min(...drag.groupOrigins.map((item) => item.start))
+                            const clampedDelta = Math.max(delta, -minOrigin)
+                            moveClips(
+                              drag.groupOrigins.map((item) => ({
+                                id: item.id,
+                                start: item.start + clampedDelta,
+                              })),
+                            )
+                          } else {
+                            moveClip(clip.id, drag.originStart + delta)
+                          }
                         } else if (drag.mode === 'start') {
                           trimClip(clip.id, 'start', drag.originStart + delta)
                         } else {
@@ -251,7 +349,8 @@ export function Timeline() {
                       {clip.kind === 'text' ? clip.text : clip.name}
                       <span className="clip-handle end" data-handle="end" />
                     </button>
-                  ))}
+                    )
+                  })}
               </div>
             </div>
           ))}

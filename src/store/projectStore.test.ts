@@ -16,7 +16,11 @@ function seedStore(assets: MediaAsset[], clips: TimelineClip[], playhead = 0) {
     assets,
     tracks: DEFAULT_TRACKS,
     clips,
+    clipboard: [],
+    past: [],
+    future: [],
     selectedClipId: clips[0]?.id ?? null,
+    selectedClipIds: clips[0] ? [clips[0].id] : [],
     playhead,
     playing: false,
     statusMessage: null,
@@ -355,4 +359,68 @@ it('finishes startup without overwriting malformed project collections', async (
     }
   }
   localStorage.removeItem(key)
+})
+
+it('supports multi-select, group move/delete in one undo step, and copy/paste/duplicate preserving settings', () => {
+  const clipA: TimelineClip = {
+    ...sampleVideoClip,
+    id: 'clip_a',
+    start: 1,
+    duration: 2,
+    trimIn: 1,
+    trimOut: 3,
+    volume: 0.4,
+    opacity: 0.75,
+  }
+  const clipB: TimelineClip = {
+    id: 'clip_b',
+    trackId: 'track_text',
+    kind: 'text',
+    name: 'Title',
+    start: 2,
+    duration: 3,
+    trimIn: 0,
+    trimOut: 3,
+    volume: 1,
+    opacity: 0.6,
+    text: 'Hello',
+    fontSize: 44,
+    color: '#ff6b4a',
+    x: 0.3,
+    y: 0.4,
+  }
+  seedStore([sampleVideoAsset], [clipA, clipB], 10)
+
+  // Toggle multi-select
+  useProjectStore.getState().selectClip('clip_a', 'replace')
+  useProjectStore.getState().selectClip('clip_b', 'toggle')
+  expect(useProjectStore.getState().selectedClipIds).toEqual(['clip_a', 'clip_b'])
+
+  // Copy & paste at playhead (10)
+  useProjectStore.getState().copySelected()
+  useProjectStore.getState().pasteClipboard()
+  let state = useProjectStore.getState()
+  expect(state.clips).toHaveLength(4)
+  const pastedA = state.clips[2]
+  const pastedB = state.clips[3]
+  expect(pastedA).toMatchObject({ start: 10, trimIn: 1, trimOut: 3, volume: 0.4, opacity: 0.75 })
+  expect(pastedB).toMatchObject({ start: 11, text: 'Hello', fontSize: 44, color: '#ff6b4a', x: 0.3, y: 0.4, opacity: 0.6 })
+
+  // Duplicate selected pasted clips (placed right after maxEnd = 14)
+  useProjectStore.getState().duplicateSelected()
+  state = useProjectStore.getState()
+  expect(state.clips).toHaveLength(6)
+  expect(state.clips[4].start).toBe(14)
+  expect(state.clips[5].start).toBe(15)
+
+  // Undo duplicate in one step
+  useProjectStore.getState().undo()
+  expect(useProjectStore.getState().clips).toHaveLength(4)
+
+  // Delete multiple selected clips in one undo step
+  useProjectStore.getState().selectClips(['clip_a', 'clip_b'])
+  useProjectStore.getState().deleteSelected()
+  expect(useProjectStore.getState().clips).toHaveLength(2)
+  useProjectStore.getState().undo()
+  expect(useProjectStore.getState().clips).toHaveLength(4)
 })
