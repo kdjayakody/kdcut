@@ -764,6 +764,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       tracks: DEFAULT_TRACKS,
       selectedClipId: null,
       selectedClipIds: [],
+      clipboard: [],
       playhead: 0,
       playing: false,
     })

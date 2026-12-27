@@ -1,5 +1,5 @@
 import { rulerTicks } from '../lib/ruler'
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip } from '../types'
 
@@ -57,6 +57,21 @@ export function Timeline() {
     groupOrigins: Array<{ id: string; start: number }>
     beforeClips: TimelineClip[]
   } | null>(null)
+
+  // Finish a marquee drag even when the pointer is released outside the timeline.
+  useEffect(() => {
+    const endMarquee = () => {
+      if (!marqueeRef.current) return
+      marqueeRef.current = null
+      setMarquee(null)
+    }
+    window.addEventListener('pointerup', endMarquee)
+    window.addEventListener('pointercancel', endMarquee)
+    return () => {
+      window.removeEventListener('pointerup', endMarquee)
+      window.removeEventListener('pointercancel', endMarquee)
+    }
+  }, [])
 
   const minimumZoom = Math.min(20, 200 / totalDuration, pxPerSecond)
   const tickStep = pxPerSecond < 30 ? 5 * Math.ceil(20 / pxPerSecond) : pxPerSecond < 50 ? 2 : 1
@@ -279,6 +294,14 @@ export function Timeline() {
                       aria-pressed={isSelected}
                       aria-label={`${clip.text?.trim() || clip.name}, ${clip.kind} at ${clip.start.toFixed(2)} s`}
                       key={clip.id}
+                      onClick={(event) => {
+                        // Pointer presses are handled in onPointerDown; detail is 0 for keyboard activation.
+                        if (event.detail !== 0) return
+                        selectClip(
+                          clip.id,
+                          event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'toggle' : 'replace',
+                        )
+                      }}
                       className={`clip ${isSelected ? 'selected' : ''}`}
                       data-testid={`clip-${clip.kind}`}
                       style={{
