@@ -1,3 +1,4 @@
+import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 import { loadMediaBlob } from './idb'
 import type { MediaAsset, ProjectSnapshot } from '../types'
 
@@ -29,6 +30,15 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
         return null
       }
     }
+    if (![parsed.width, parsed.height].every(size => Number.isSafeInteger(size) && size > 0)) {
+      parsed.width = PROJECT_WIDTH
+      parsed.height = PROJECT_HEIGHT
+    }
+    if (typeof parsed.projectName !== 'string') parsed.projectName = 'Untitled project'
+    for (const clip of parsed.clips) {
+      const start = typeof clip.start === 'string' ? Number(clip.start) : clip.start
+      clip.start = Number.isFinite(start) && start >= 0 ? start : 0
+    }
     return parsed
   } catch {
     return null
@@ -46,15 +56,16 @@ export function clearProjectSnapshot(): void {
 export async function rehydrateAssets(
   assets: ProjectSnapshot['assets'],
 ): Promise<MediaAsset[]> {
-  const loaded = await Promise.all(
-    assets.map(async (asset) => {
-      const stored = await loadMediaBlob(asset.id)
-      if (!stored) return null
-      return {
-        ...asset,
-        objectUrl: URL.createObjectURL(stored.blob),
-      }
-    }),
-  )
-  return loaded.filter((asset): asset is MediaAsset => asset !== null)
+  const records = await Promise.all(assets.map(asset => loadMediaBlob(asset.id)))
+  const loaded: MediaAsset[] = []
+  try {
+    assets.forEach((asset, index) => {
+      const stored = records[index]
+      if (stored) loaded.push({ ...asset, objectUrl: URL.createObjectURL(stored.blob) })
+    })
+    return loaded
+  } catch (error) {
+    for (const asset of loaded) URL.revokeObjectURL(asset.objectUrl)
+    throw error
+  }
 }
