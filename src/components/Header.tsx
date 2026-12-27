@@ -47,7 +47,7 @@ export function Header() {
 
   useEffect(() => {
     if (!menuVisible) return
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: PointerEvent) => {
       if (!menuContainerRef.current?.contains(event.target as Node)) {
         setExportMenuOpen(false)
       }
@@ -59,10 +59,10 @@ export function Header() {
         exportButtonRef.current?.focus()
       }
     }
-    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [menuVisible])

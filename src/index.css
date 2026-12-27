@@ -25,6 +25,9 @@ body,
   margin: 0;
   min-height: 100%;
   height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: "Segoe UI", "SF Pro Text", ui-sans-serif, system-ui, sans-serif;
@@ -43,8 +46,10 @@ button {
 
 .app-shell {
   display: grid;
-  grid-template-rows: 56px 1fr 248px;
+  grid-template-rows: auto minmax(0, 1fr) 248px;
   height: 100%;
+  height: 100dvh;
+  overflow: hidden;
   background:
     radial-gradient(1200px 400px at 10% -10%, rgba(255, 107, 74, 0.08), transparent 50%),
     var(--bg);
@@ -73,6 +78,7 @@ button {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 16px;
+  min-height: 56px;
   padding: 0 16px;
   background: rgba(12, 14, 20, 0.92);
 }
@@ -234,6 +240,7 @@ button {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 
 .panel-title {
@@ -247,6 +254,7 @@ button {
 
 .dropzone {
   margin: 12px;
+  flex: none;
   border: 1px dashed #3b455c;
   border-radius: 14px;
   padding: 16px;
@@ -262,6 +270,8 @@ button {
 
 .asset-list {
   overflow: auto;
+  min-height: 0;
+  flex: 1;
   padding: 0 12px 12px;
   display: flex;
   flex-direction: column;
@@ -281,7 +291,7 @@ button {
 
 .preview-column {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(64px, 1fr) auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -340,6 +350,8 @@ button {
 .inspector-body {
   padding: 14px;
   overflow: auto;
+  min-height: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -366,9 +378,10 @@ button {
 
 .timeline {
   display: grid;
-  grid-template-rows: 40px 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   background: #0e1118;
   min-height: 0;
+  overflow: hidden;
 }
 
 .timeline-toolbar {
@@ -377,6 +390,13 @@ button {
   gap: 8px;
   padding: 0 12px;
   border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.timeline-toolbar > * {
+  flex: none;
+  white-space: nowrap;
 }
 
 .zoom-label {
@@ -394,6 +414,8 @@ button {
 .timeline-scroll {
   overflow: auto;
   position: relative;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .timeline-inner {
@@ -416,6 +438,7 @@ button {
   background: #121622;
   border-bottom: 1px solid var(--line);
   z-index: 3;
+  touch-action: none;
 }
 
 .timeline-marker {
@@ -464,7 +487,7 @@ button {
 
 .track-row {
   display: grid;
-  grid-template-columns: 148px 1fr;
+  grid-template-columns: var(--track-label-width, 148px) 1fr;
   min-height: 56px;
   border-bottom: 1px solid #1d2330;
 }
@@ -506,6 +529,7 @@ button {
   font-size: 12px;
   color: white;
   border: 1px solid transparent;
+  touch-action: none;
 }
 
 .clip.selected {
@@ -520,6 +544,8 @@ button {
   height: 100%;
   background: rgba(255, 255, 255, 0.28);
   cursor: ew-resize;
+  touch-action: none;
+  z-index: 3;
 }
 
 .clip-handle.start {
@@ -567,6 +593,7 @@ button {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   cursor: ew-resize;
   z-index: 2;
+  touch-action: none;
 }
 
 .clip-fade-handle:hover {
@@ -609,6 +636,20 @@ button {
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: 220px minmax(0, 1fr) 240px;
+  }
+
+  .header {
+    gap: 10px;
+    padding: 6px 12px;
+  }
+
+  .header-status {
+    max-width: 160px;
+  }
+
+  .badge,
+  .brand > div > div + div {
+    display: none;
   }
 }
 
@@ -694,11 +735,17 @@ button {
   outline-offset: 3px;
 }
 
+.sheet-backdrop,
+.mobile-sheet,
+.mobile-dock {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto 260px;
-    height: auto;
+    grid-template-rows: auto minmax(0, 1fr) minmax(200px, 32dvh);
+    height: 100dvh;
   }
 
   .header {
@@ -723,7 +770,8 @@ button {
 
   .workspace {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: 360px 320px;
+    grid-template-rows: minmax(180px, 1.15fr) minmax(140px, 0.85fr);
+    min-height: 0;
   }
 
   .preview-column {
@@ -731,33 +779,340 @@ button {
     grid-row: 1;
   }
 
-  .media-bin,
-  .inspector,
   .timeline-toolbar {
     overflow: auto;
+    min-height: 48px;
   }
 
   .timeline-toolbar > * {
     flex: none;
     white-space: nowrap;
   }
+
+  .track-label {
+    padding: 0 8px;
+    font-size: 11px;
+  }
 }
 
-@media (max-width: 520px) {
-  .workspace {
+@media (max-width: 767px) {
+  .app-shell[data-layout="phone"],
+  .layout-phone {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 360px 260px 320px;
+    grid-template-rows: auto minmax(132px, 1fr) minmax(176px, 38dvh) auto;
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
-  .header {
+  .app-shell[data-layout="phone"] .header {
+    padding: 8px 10px;
+  }
+
+  .app-shell[data-layout="phone"] .workspace {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
 
-  .header-actions {
-    justify-content: space-between;
+  .app-shell[data-layout="phone"] .preview-stage {
+    padding: 8px 10px;
   }
 
-  .header-actions [role="status"] {
-    flex-basis: 100%;
+  .app-shell[data-layout="phone"] .transport {
+    gap: 8px;
+    padding: 8px 10px 10px;
+  }
+
+  .app-shell[data-layout="phone"] .transport input[aria-label="Volume"] {
+    width: 72px;
+  }
+
+  .sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    border: 0;
+    background: rgba(5, 7, 11, 0.55);
+    z-index: 28;
+  }
+
+  .mobile-sheet {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    z-index: 29;
+    max-height: min(62dvh, 520px);
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+
+  .mobile-sheet.open {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-sheet .media-bin,
+  .mobile-sheet .inspector {
+    flex: 1;
+    min-height: 0;
+    max-height: min(62dvh, 520px);
+  }
+
+  .mobile-dock {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 8px 10px;
+    background: rgba(12, 14, 20, 0.96);
+    border-top: 1px solid var(--line);
+  }
+
+  .mobile-dock .btn {
+    min-height: 44px;
+  }
+}
+
+.app-shell[data-layout="phone"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(132px, 1fr) minmax(176px, 38dvh) auto;
+  height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app-shell[data-layout="phone"] .header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.app-shell[data-layout="phone"] .brand {
+  grid-column: 1;
+}
+
+.app-shell[data-layout="phone"] .header-actions {
+  display: contents;
+}
+
+.app-shell[data-layout="phone"] .header-actions [role="status"] {
+  grid-column: 1 / -1;
+  order: 3;
+}
+
+.app-shell[data-layout="phone"] .preset-select {
+  grid-column: 1;
+  order: 4;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.app-shell[data-layout="phone"] .export-menu-wrapper {
+  grid-column: 2;
+  grid-row: 1;
+  order: 2;
+}
+
+.app-shell[data-layout="phone"] .badge,
+.app-shell[data-layout="phone"] .brand > div > div + div {
+  display: none;
+}
+
+.app-shell[data-layout="phone"] .header-status {
+  max-width: 100%;
+}
+
+.app-shell[data-layout="phone"] .workspace {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.app-shell[data-layout="phone"] .preview-stage {
+  padding: 8px 10px;
+}
+
+.app-shell[data-layout="phone"] .transport {
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+
+@media (max-width: 430px) {
+  .app-shell[data-layout="phone"] .transport {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px 8px;
+  }
+
+  .app-shell[data-layout="phone"] .transport .timecode {
+    justify-self: end;
+  }
+
+  .app-shell[data-layout="phone"] .transport input[aria-label="Scrub playhead"] {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .app-shell[data-layout="phone"] .transport input[aria-label="Volume"] {
+    width: 64px;
+  }
+}
+
+@media (max-width: 360px) {
+  .app-shell[data-layout="phone"] .header-actions [role="status"] {
+    display: none;
+  }
+
+  .app-shell[data-layout="phone"] .preview-stage {
+    padding: 6px 8px;
+  }
+
+  .app-shell[data-layout="phone"] {
+    grid-template-rows: auto minmax(168px, 1fr) minmax(148px, 30dvh) auto;
+  }
+
+  .app-shell[data-layout="phone"] .transport {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .app-shell[data-layout="phone"] .transport .timecode {
+    flex: 1 1 100%;
+    justify-self: start;
+  }
+
+  .app-shell[data-layout="phone"] .transport input[aria-label="Scrub playhead"] {
+    flex: 1 1 140px;
+  }
+}
+
+.app-shell[data-layout="phone"] .sheet-backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  border: 0;
+  background: rgba(5, 7, 11, 0.55);
+  z-index: 28;
+}
+
+.app-shell[data-layout="phone"] .mobile-sheet {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(58px + env(safe-area-inset-bottom));
+  z-index: 29;
+  max-height: min(62dvh, 520px);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.app-shell[data-layout="phone"] .mobile-sheet.open {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell[data-layout="phone"] .mobile-sheet .media-bin,
+.app-shell[data-layout="phone"] .mobile-sheet .inspector {
+  flex: 1;
+  min-height: 0;
+  max-height: min(62dvh, 520px);
+}
+
+.app-shell[data-layout="phone"] .mobile-dock {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(12, 14, 20, 0.96);
+  border-top: 1px solid var(--line);
+}
+
+.app-shell[data-layout="phone"] .mobile-dock .btn {
+  min-height: 44px;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-shell[data-layout="phone"] {
+    grid-template-columns: minmax(220px, 42%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .app-shell[data-layout="phone"] .header,
+  .app-shell[data-layout="phone"] .mobile-dock {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell[data-layout="phone"] .workspace {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+  }
+
+  .app-shell[data-layout="phone"] .timeline {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+  }
+
+  .app-shell[data-layout="phone"] .preview-stage {
+    padding: 6px 8px;
+  }
+
+  .app-shell[data-layout="phone"] .transport {
+    padding: 6px 8px 8px;
+  }
+
+  .app-shell[data-layout="phone"] .header-actions [role="status"] {
+    display: none;
+  }
+
+  .app-shell[data-layout="phone"] .header {
+    grid-template-columns: auto minmax(120px, 1fr) auto;
+  }
+
+  .app-shell[data-layout="phone"] .preset-select {
+    grid-column: 2;
+    grid-row: 1;
+    order: 0;
+  }
+
+  .app-shell[data-layout="phone"] .export-menu-wrapper {
+    grid-column: 3;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn,
+  .preset-select {
+    min-height: 44px;
+  }
+
+  .clip {
+    top: 6px;
+    height: 44px;
+  }
+
+  .clip-handle {
+    width: 18px;
+  }
+
+  .clip-fade-handle {
+    width: 18px;
+    height: 18px;
+  }
+
+  .track-row {
+    min-height: 58px;
+  }
+
+  .timeline-marker {
+    min-height: 28px;
   }
 }

@@ -1,5 +1,7 @@
 import { rulerTicks } from '../lib/ruler'
 import { clampFades, supportsVisualFade } from '../lib/fade'
+import { pinchZoom, trackLabelText, trackLabelWidth } from '../lib/layout'
+import { useLayoutMode } from '../lib/useLayoutMode'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip } from '../types'
@@ -42,12 +44,15 @@ export function Timeline() {
   const undo = useProjectStore((state) => state.undo)
   const redo = useProjectStore((state) => state.redo)
   const commitHistorySnapshot = useProjectStore((state) => state.commitHistorySnapshot)
+  const layoutMode = useLayoutMode()
+  const labelWidth = trackLabelWidth(layoutMode)
 
   const totalDuration = useMemo(
     () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
     [clips],
   )
   const laneWidth = Math.max(totalDuration * pxPerSecond + 240, 800)
+  const pinchRef = useRef<{ distance: number; zoom: number } | null>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const marqueeRef = useRef<{
@@ -116,12 +121,61 @@ export function Timeline() {
 
   const fitToScreen = () => {
     const containerWidth = scrollRef.current?.clientWidth ?? 800
-    const available = Math.max(200, containerWidth - 148 - 32)
+    const available = Math.max(200, containerWidth - labelWidth - 32)
     setPxPerSecond(available / totalDuration, minimumZoom)
     if (scrollRef.current) {
       scrollRef.current.scrollLeft = 0
     }
   }
+
+  useEffect(() => {
+    if (layoutMode !== 'phone' || clips.length === 0) return
+    fitToScreen()
+  }, [layoutMode, clips.length === 0])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+
+    const touchDistance = (touches: TouchList) =>
+      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 2) return
+      pinchRef.current = {
+        distance: touchDistance(event.touches),
+        zoom: useProjectStore.getState().pxPerSecond,
+      }
+    }
+
+    const onTouchMove = (event: TouchEvent) => {
+      const pinch = pinchRef.current
+      if (!pinch || event.touches.length !== 2) return
+      event.preventDefault()
+      const duration = Math.max(
+        useProjectStore.getState().clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0),
+        1,
+      )
+      const currentZoom = useProjectStore.getState().pxPerSecond
+      const minZoom = Math.min(20, 200 / duration, currentZoom)
+      setPxPerSecond(pinchZoom(pinch.distance, touchDistance(event.touches), pinch.zoom, minZoom, 240), minZoom)
+    }
+
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length < 2) pinchRef.current = null
+    }
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', onTouchEnd)
+    el.addEventListener('touchcancel', onTouchEnd)
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [setPxPerSecond])
 
   const timeFromEvent = (event: ReactPointerEvent | PointerEvent, lane: HTMLElement) => {
     const rect = lane.getBoundingClientRect()
@@ -129,7 +183,7 @@ export function Timeline() {
   }
 
   return (
-    <section className="timeline">
+    <section className="timeline" style={{ ['--track-label-width' as string]: `${labelWidth}px` }}>
       <div className="timeline-toolbar">
         <button
           className="btn"
@@ -212,7 +266,7 @@ export function Timeline() {
         <div
           className="timeline-inner"
           ref={innerRef}
-          style={{ width: laneWidth + 148 }}
+          style={{ width: laneWidth + labelWidth }}
           onPointerMove={(event) => {
             const box = marqueeRef.current
             const inner = innerRef.current
@@ -229,8 +283,8 @@ export function Timeline() {
             const w = Math.abs(curX - box.originX)
             const h = Math.abs(curY - box.originY)
             setMarquee({ x, y, w, h })
-            const selStart = Math.max(0, (x - 148) / pxPerSecond)
-            const selEnd = Math.max(0, (x + w - 148) / pxPerSecond)
+            const selStart = Math.max(0, (x - labelWidth) / pxPerSecond)
+            const selEnd = Math.max(0, (x + w - labelWidth) / pxPerSecond)
             const matching: string[] = []
             tracks.forEach((track, index) => {
               const trackTop = 28 + index * 56
@@ -263,7 +317,7 @@ export function Timeline() {
           ) : null}
           <div
             className="playhead"
-            style={{ left: 148 + playhead * pxPerSecond }}
+            style={{ left: labelWidth + playhead * pxPerSecond }}
             data-testid="playhead"
           />
           <div
@@ -274,7 +328,7 @@ export function Timeline() {
               const rect = lane.getBoundingClientRect()
               selectMarker(null)
               setPlaying(false)
-              setPlayhead((event.clientX - rect.left - 148) / pxPerSecond)
+              setPlayhead((event.clientX - rect.left - labelWidth) / pxPerSecond)
             }}
           >
             {ticks.map((tick) => (
@@ -282,7 +336,7 @@ export function Timeline() {
                 key={tick}
                 style={{
                   position: 'absolute',
-                  left: 148 + tick * pxPerSecond,
+                  left: labelWidth + tick * pxPerSecond,
                   top: 6,
                   color: 'var(--muted)',
                   fontSize: 11,
@@ -300,7 +354,7 @@ export function Timeline() {
                 title={`${marker.label} (${marker.time.toFixed(2)}s)`}
                 aria-label={`${marker.label} at ${marker.time.toFixed(2)} s`}
                 style={{
-                  left: 148 + (markerPreview?.id === marker.id ? markerPreview.time : marker.time) * pxPerSecond,
+                  left: labelWidth + (markerPreview?.id === marker.id ? markerPreview.time : marker.time) * pxPerSecond,
                   ['--marker-color' as string]: marker.color,
                 }}
                 onPointerDown={(event) => {
@@ -346,7 +400,9 @@ export function Timeline() {
           </div>
           {tracks.map((track) => (
             <div className="track-row" key={track.id}>
-              <div className="track-label">{track.name}</div>
+              <div className="track-label" title={track.name}>
+                {trackLabelText(track.name, layoutMode)}
+              </div>
               <div
                 className="track-lane"
                 data-track={track.kind}
@@ -359,6 +415,7 @@ export function Timeline() {
                   selectMarker(null)
                   setPlaying(false)
                   setPlayhead(timeFromEvent(event, event.currentTarget))
+                  if (event.pointerType === 'touch') return
                   const inner = innerRef.current
                   if (inner) {
                     const rect = inner.getBoundingClientRect()
@@ -495,7 +552,7 @@ export function Timeline() {
                           data-testid="fade-in-handle"
                           title={`Drag to adjust fade in (${fadeIn.toFixed(2)}s)`}
                           style={{
-                            left: `clamp(0px, ${fadeInPx - 6}px, calc(100% - 12px))`,
+                            left: `clamp(18px, ${Math.max(fadeInPx - 6, 18)}px, calc(100% - 36px))`,
                           }}
                         />
                       ) : null}
@@ -509,7 +566,7 @@ export function Timeline() {
                           data-testid="fade-out-handle"
                           title={`Drag to adjust fade out (${fadeOut.toFixed(2)}s)`}
                           style={{
-                            right: `clamp(0px, ${fadeOutPx - 6}px, calc(100% - 12px))`,
+                            right: `clamp(18px, ${Math.max(fadeOutPx - 6, 18)}px, calc(100% - 36px))`,
                           }}
                         />
                       ) : null}

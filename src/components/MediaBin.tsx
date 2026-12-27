@@ -3,7 +3,7 @@ import { ACCEPT_MEDIA } from '../lib/mime'
 import { formatDuration } from '../lib/time'
 import { useProjectStore } from '../store/projectStore'
 
-export function MediaBin() {
+export function MediaBin({ onSampleLoaded }: { onSampleLoaded?: () => void } = {}) {
   const assets = useProjectStore((state) => state.assets)
   const clips = useProjectStore((state) => state.clips)
   const importFiles = useProjectStore((state) => state.importFiles)
@@ -51,7 +51,7 @@ export function MediaBin() {
               ) {
                 return
               }
-              void loadSampleProject()
+              void loadSampleProject().then(() => onSampleLoaded?.())
             }}
             disabled={Boolean(busyLabel)}
           >

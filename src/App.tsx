@@ -6,10 +6,13 @@ import { MediaBin } from './components/MediaBin'
 import { Preview } from './components/Preview'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { Timeline } from './components/Timeline'
+import { useLayoutMode } from './lib/useLayoutMode'
 import { useProjectStore } from './store/projectStore'
 
 export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const [mobileSheet, setMobileSheet] = useState<'media' | 'inspector' | null>(null)
+  const layoutMode = useLayoutMode()
   const hydrate = useProjectStore((state) => state.hydrate)
   const hydrated = useProjectStore((state) => state.hydrated)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
@@ -158,15 +161,63 @@ export default function App() {
     )
   }
 
+  const phone = layoutMode === 'phone'
+
   return (
-    <div className="app-shell" data-testid="app-shell">
+    <div className="app-shell" data-testid="app-shell" data-layout={layoutMode}>
       <Header />
       <div className="workspace">
-        <MediaBin />
+        {phone ? null : <MediaBin />}
         <Preview />
-        <Inspector />
+        {phone ? null : <Inspector />}
       </div>
       <Timeline />
+      {phone ? (
+        <>
+          {mobileSheet ? (
+            <button
+              type="button"
+              className="sheet-backdrop"
+              aria-label="Close panel"
+              onClick={() => setMobileSheet(null)}
+            />
+          ) : null}
+          <div
+            className={`mobile-sheet ${mobileSheet === 'media' ? 'open' : ''}`}
+            hidden={mobileSheet !== 'media'}
+            data-testid="media-sheet"
+          >
+            <MediaBin onSampleLoaded={() => setMobileSheet(null)} />
+          </div>
+          <div
+            className={`mobile-sheet ${mobileSheet === 'inspector' ? 'open' : ''}`}
+            hidden={mobileSheet !== 'inspector'}
+            data-testid="inspector-sheet"
+          >
+            <Inspector />
+          </div>
+          <nav className="mobile-dock" data-testid="mobile-dock" aria-label="Editor panels">
+            <button
+              type="button"
+              className={`btn ${mobileSheet === 'media' ? 'btn-primary' : ''}`}
+              data-testid="open-media-sheet"
+              aria-pressed={mobileSheet === 'media'}
+              onClick={() => setMobileSheet((sheet) => (sheet === 'media' ? null : 'media'))}
+            >
+              Media
+            </button>
+            <button
+              type="button"
+              className={`btn ${mobileSheet === 'inspector' ? 'btn-primary' : ''}`}
+              data-testid="open-inspector-sheet"
+              aria-pressed={mobileSheet === 'inspector'}
+              onClick={() => setMobileSheet((sheet) => (sheet === 'inspector' ? null : 'inspector'))}
+            >
+              Properties
+            </button>
+          </nav>
+        </>
+      ) : null}
       <ShortcutsModal open={showShortcuts} onClose={() => setShowShortcuts(false)} />
     </div>
   )
