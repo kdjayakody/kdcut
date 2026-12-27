@@ -50,6 +50,11 @@ button {
     var(--bg);
 }
 
+.workspace,
+.timeline {
+  user-select: none;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr) 280px;
@@ -285,6 +290,7 @@ button {
 
 .field input,
 .field textarea {
+  user-select: text;
   width: 100%;
   border: 1px solid var(--line);
   background: #0e1118;
@@ -434,7 +440,6 @@ button {
   white-space: nowrap;
   font-size: 12px;
   color: white;
-  user-select: none;
   border: 1px solid transparent;
 }
 
