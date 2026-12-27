@@ -1,4 +1,5 @@
 import { pickRecorderMimeType } from './mime'
+import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 
 export function drawDemoFrame(
   ctx: CanvasRenderingContext2D,
@@ -45,8 +46,8 @@ export function drawDemoFrame(
 
 export async function generateSampleVideoBlob(durationSec = 6): Promise<Blob> {
   const canvas = document.createElement('canvas')
-  canvas.width = 1280
-  canvas.height = 720
+  canvas.width = PROJECT_WIDTH
+  canvas.height = PROJECT_HEIGHT
   const ctx = canvas.getContext('2d')
   if (!ctx) {
     throw new Error('Canvas is not available')

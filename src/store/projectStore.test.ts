@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as demo from '../lib/demo'
+import * as idb from '../lib/idb'
+import * as media from '../lib/media'
+import { loadProjectSnapshot } from '../lib/persist'
+import * as wav from '../lib/wav'
 import { DEFAULT_TRACKS, useProjectStore } from './projectStore'
 import { MIN_CLIP_DURATION, type MediaAsset, type TimelineClip } from '../types'
 
@@ -78,6 +83,36 @@ const sampleImageClip: TimelineClip = {
 describe('projectStore', () => {
   beforeEach(() => {
     seedStore([], [])
+  })
+
+  it.each([
+    [1080, 1080],
+    [1080, 1920],
+  ])('restores and saves the sample aspect after a %dx%d project', async (width, height) => {
+    const audioBlob = new Blob([], { type: 'audio/wav' })
+    const videoBlob = new Blob([], { type: 'video/webm' })
+    const generateVideo = vi.spyOn(demo, 'generateSampleVideoBlob').mockResolvedValue(videoBlob)
+    const generateAudio = vi.spyOn(wav, 'generateToneWav').mockReturnValue(audioBlob)
+    const clearMedia = vi.spyOn(idb, 'clearMediaBlobs').mockResolvedValue()
+    const importMedia = vi.spyOn(media, 'importMediaBlob')
+      .mockResolvedValueOnce({ ...sampleVideoAsset, id: 'sample-audio', kind: 'audio' })
+      .mockResolvedValueOnce(sampleVideoAsset)
+    try {
+      useProjectStore.getState().setCanvasSize(width, height)
+      await useProjectStore.getState().loadSampleProject()
+
+      expect(useProjectStore.getState()).toMatchObject({
+        projectName: 'Sample project',
+        width: 1280,
+        height: 720,
+      })
+      expect(loadProjectSnapshot()).toMatchObject({ width: 1280, height: 720 })
+    } finally {
+      generateVideo.mockRestore()
+      generateAudio.mockRestore()
+      clearMedia.mockRestore()
+      importMedia.mockRestore()
+    }
   })
 
   it('constrains video/audio trimOut to source duration and guards against invalid values', () => {
