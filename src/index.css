@@ -693,3 +693,71 @@ button {
   outline: 2px dashed #67e8f9;
   outline-offset: 3px;
 }
+
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 260px;
+    height: auto;
+  }
+
+  .header {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .badge,
+  .brand > div > div + div {
+    display: none;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .header-actions [role="status"] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 360px 320px;
+  }
+
+  .preview-column {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .media-bin,
+  .inspector,
+  .timeline-toolbar {
+    overflow: auto;
+  }
+
+  .timeline-toolbar > * {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 520px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 360px 260px 320px;
+  }
+
+  .header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header-actions {
+    justify-content: space-between;
+  }
+
+  .header-actions [role="status"] {
+    flex-basis: 100%;
+  }
+}
