@@ -264,6 +264,7 @@ export function Timeline() {
                 onPointerDown={(event) => {
                   if (event.target !== event.currentTarget) return
                   selectClip(null)
+                  selectMarker(null)
                   setPlaying(false)
                   setPlayhead(timeFromEvent(event, event.currentTarget))
                 }}
