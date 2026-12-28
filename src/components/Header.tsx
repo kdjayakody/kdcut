@@ -3,7 +3,7 @@ import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } fr
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS } from '../types'
 
-export function Header() {
+export function Header({ phone }: { phone: boolean }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
@@ -173,7 +173,7 @@ export function Header() {
           ) : null}
         </div>
         {exporting ? (
-          <div style={{ width: 140 }}>
+          <div className="export-progress">
             <div
               className="progress"
               role="progressbar"
@@ -197,7 +197,7 @@ export function Header() {
         >
           {ASPECT_PRESETS.map((preset) => (
             <option key={preset.id} value={preset.id}>
-              {preset.label}
+              {phone ? preset.shortLabel : preset.label}
             </option>
           ))}
         </select>

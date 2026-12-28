@@ -64,15 +64,16 @@ export interface ProjectSnapshot {
 export interface AspectPreset {
   id: string
   label: string
+  shortLabel: string
   width: number
   height: number
 }
 
 export const ASPECT_PRESETS: AspectPreset[] = [
-  { id: '16:9-720', label: '16:9 (1280×720)', width: 1280, height: 720 },
-  { id: '16:9-1080', label: '16:9 (1920×1080)', width: 1920, height: 1080 },
-  { id: '9:16', label: '9:16 Reels / Shorts (1080×1920)', width: 1080, height: 1920 },
-  { id: '1:1', label: '1:1 Square (1080×1080)', width: 1080, height: 1080 },
+  { id: '16:9-720', label: '16:9 (1280×720)', shortLabel: '16:9 720p', width: 1280, height: 720 },
+  { id: '16:9-1080', label: '16:9 (1920×1080)', shortLabel: '16:9 1080p', width: 1920, height: 1080 },
+  { id: '9:16', label: '9:16 Reels / Shorts (1080×1920)', shortLabel: '9:16', width: 1080, height: 1920 },
+  { id: '1:1', label: '1:1 Square (1080×1080)', shortLabel: '1:1', width: 1080, height: 1080 },
 ]
 
 export const PROJECT_WIDTH = 1280

@@ -191,7 +191,7 @@ export default function App() {
 
   return (
     <div className="app-shell" data-testid="app-shell" data-layout={layoutMode}>
-      <Header />
+      <Header phone={phone} />
       <div className="workspace">
         {phone ? null : <MediaBin />}
         <Preview />
