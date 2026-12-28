@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { CLIP_LABELS } from '../lib/labels'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
 
 export function Inspector() {
@@ -7,6 +8,7 @@ export function Inspector() {
   const markers = useProjectStore((state) => state.markers)
   const selectedMarkerId = useProjectStore((state) => state.selectedMarkerId)
   const updateClip = useProjectStore((state) => state.updateClip)
+  const setClipLabelColor = useProjectStore((state) => state.setClipLabelColor)
   const updateMarker = useProjectStore((state) => state.updateMarker)
   const deleteMarker = useProjectStore((state) => state.deleteMarker)
   const marker = markers.find((item) => item.id === selectedMarkerId)
@@ -70,6 +72,47 @@ export function Inspector() {
             <div>
               <div style={{ fontWeight: 700 }}>{clip.name}</div>
               <div style={{ color: 'var(--muted)', fontSize: 12 }}>{clip.kind} clip</div>
+            </div>
+            <div className="field">
+              Label
+              <div data-testid="clip-label-colors" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {CLIP_LABELS.map((label) => (
+                  <button
+                    key={label.id}
+                    type="button"
+                    title={label.name}
+                    aria-label={`Label ${label.name}`}
+                    aria-pressed={clip.labelColor === label.hex}
+                    data-testid={`clip-label-${label.id}`}
+                    onClick={() => setClipLabelColor(label.hex)}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      border: clip.labelColor === label.hex ? '2px solid var(--text)' : '1px solid var(--border, #333)',
+                      background: label.hex,
+                      cursor: 'pointer',
+                    }}
+                  />
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setClipLabelColor(null)}
+                  aria-pressed={clip.labelColor === undefined}
+                  data-testid="clip-label-none"
+                  style={{
+                    height: 22,
+                    padding: '0 8px',
+                    borderRadius: 6,
+                    border: '1px solid var(--border, #333)',
+                    background: 'transparent',
+                    color: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  None
+                </button>
+              </div>
             </div>
             <label className="field">
               Start (seconds)

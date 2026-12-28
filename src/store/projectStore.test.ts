@@ -121,6 +121,40 @@ describe('projectStore', () => {
     }
   })
 
+  it('labels every selected clip and undoes it as one step', () => {
+    seedStore([sampleVideoAsset], [sampleVideoClip, { ...sampleVideoClip, id: 'clip_2' }])
+    useProjectStore.setState({ selectedClipId: 'clip_1', selectedClipIds: ['clip_1', 'clip_2'] })
+
+    useProjectStore.getState().setClipLabelColor('#b91c1c')
+
+    expect(useProjectStore.getState().clips.map((clip) => clip.labelColor)).toEqual([
+      '#b91c1c',
+      '#b91c1c',
+    ])
+    expect(useProjectStore.getState().past).toHaveLength(1)
+
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().clips.map((clip) => clip.labelColor)).toEqual([
+      undefined,
+      undefined,
+    ])
+
+    useProjectStore.getState().setClipLabelColor('#15803d')
+    useProjectStore.getState().setClipLabelColor(null)
+    expect(useProjectStore.getState().clips[0].labelColor).toBeUndefined()
+    expect('labelColor' in useProjectStore.getState().clips[0]).toBe(false)
+  })
+
+  it('does nothing when no clip is selected', () => {
+    seedStore([sampleVideoAsset], [sampleVideoClip])
+    useProjectStore.setState({ selectedClipId: null, selectedClipIds: [] })
+
+    useProjectStore.getState().setClipLabelColor('#1d4ed8')
+
+    expect(useProjectStore.getState().clips[0].labelColor).toBeUndefined()
+    expect(useProjectStore.getState().past).toHaveLength(0)
+  })
+
   it('constrains video/audio trimOut to source duration and guards against invalid values', () => {
     seedStore([sampleVideoAsset], [sampleVideoClip])
 

@@ -152,6 +152,7 @@ interface EditorState {
   moveClips: (updates: Array<{ id: string; start: number }>) => void
   trimClip: (id: string, edge: 'start' | 'end', time: number) => void
   setClipFade: (id: string, edge: 'in' | 'out', seconds: number) => void
+  setClipLabelColor: (hex: string | null) => void
   splitSelected: () => void
   deleteSelected: () => void
   copySelected: () => void
@@ -715,6 +716,35 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       })
       return { clips }
     })
+  },
+
+  setClipLabelColor: (hex) => {
+    set((state) => {
+      const selected = state.selectedClipIds.length
+        ? state.selectedClipIds
+        : state.selectedClipId
+          ? [state.selectedClipId]
+          : []
+      if (selected.length === 0) return state
+      const targets = new Set(selected)
+      const clips = state.clips.map((clip) => {
+        if (!targets.has(clip.id)) return clip
+        if (hex === null) {
+          if (clip.labelColor === undefined) return clip
+          const { labelColor: _cleared, ...rest } = clip
+          return rest
+        }
+        if (clip.labelColor === hex) return clip
+        return { ...clip, labelColor: hex }
+      })
+      if (clips.every((clip, index) => clip === state.clips[index])) return state
+      return {
+        ...applyClipEdit(state, clips),
+        past: appendHistory(state.past, cloneClips(state.clips)),
+        future: [],
+      }
+    })
+    get().persist()
   },
 
   splitSelected: () => {

@@ -3,10 +3,12 @@ import { clampFades, supportsVisualFade } from '../lib/fade'
 import { pinchZoom, trackLabelText, trackLabelWidth } from '../lib/layout'
 import { useLayoutMode } from '../lib/useLayoutMode'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { labelTextColor } from '../lib/labels'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip } from '../types'
 
 function clipColor(clip: TimelineClip): string {
+  if (clip.labelColor) return clip.labelColor
   if (clip.kind === 'audio') return '#0f766e'
   if (clip.kind === 'text') return '#b45309'
   if (clip.kind === 'image') return '#4338ca'
@@ -474,6 +476,7 @@ export function Timeline() {
                         left: clip.start * pxPerSecond,
                         width: clipWidthPx,
                         background: clipColor(clip),
+                        color: clip.labelColor ? labelTextColor(clip.labelColor) : undefined,
                       }}
                       onPointerDown={(event) => {
                         event.stopPropagation()

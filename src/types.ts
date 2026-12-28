@@ -46,6 +46,8 @@ export interface TimelineClip {
   text?: string
   fontSize?: number
   color?: string
+  /** Colour label of the clip block in the timeline (#231). */
+  labelColor?: string
   x?: number
   y?: number
 }
