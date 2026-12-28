@@ -1,11 +1,15 @@
-import { rulerTicks } from '../lib/ruler'
+import { formatTick, rulerTicks } from '../lib/ruler'
 import { clampFades, supportsVisualFade } from '../lib/fade'
 import { pinchZoom, trackLabelText, trackLabelWidth } from '../lib/layout'
 import { useLayoutMode } from '../lib/useLayoutMode'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { labelTextColor } from '../lib/labels'
 import { useProjectStore } from '../store/projectStore'
-import type { TimelineClip } from '../types'
+import type { TimelineClip, TrackKind } from '../types'
+import { Icon, type IconName } from './Icon'
+import { Range } from './Range'
+
+const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
 
 function clipColor(clip: TimelineClip): string {
   if (clip.labelColor) return clip.labelColor
@@ -15,7 +19,7 @@ function clipColor(clip: TimelineClip): string {
   return '#1d4ed8'
 }
 
-export function Timeline() {
+export function Timeline({ onShowShortcuts }: { onShowShortcuts: () => void }) {
   const tracks = useProjectStore((state) => state.tracks)
   const clips = useProjectStore((state) => state.clips)
   const markers = useProjectStore((state) => state.markers)
@@ -53,7 +57,6 @@ export function Timeline() {
     () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
     [clips],
   )
-  const laneWidth = Math.max(totalDuration * pxPerSecond + 240, 800)
   const pinchRef = useRef<{ distance: number; zoom: number } | null>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -120,6 +123,9 @@ export function Timeline() {
   }
 
   const ticks = useMemo(() => rulerTicks(totalDuration, tickStep), [totalDuration, tickStep])
+  // Reach past the last ruler tick so lanes never end before the ruler does.
+  const lastTick = ticks[ticks.length - 1]
+  const laneWidth = Math.max(totalDuration * pxPerSecond + 240, lastTick * pxPerSecond + 40, 800)
 
   const fitToScreen = () => {
     const containerWidth = scrollRef.current?.clientWidth ?? 800
@@ -202,83 +208,130 @@ export function Timeline() {
 
   return (
     <section className="timeline" style={{ ['--track-label-width' as string]: `${labelWidth}px` }}>
-      <div className="timeline-toolbar">
+      <div className="timeline-toolbar" role="toolbar" aria-label="Timeline tools">
         <button
-          className="btn"
+          type="button"
+          className="btn btn-quiet btn-icon"
           data-testid="undo-button"
           onClick={undo}
           disabled={!canUndo}
+          aria-label="Undo"
           title="Undo (Ctrl/Cmd+Z)"
         >
-          Undo
+          <Icon name="undo" />
         </button>
         <button
-          className="btn"
+          type="button"
+          className="btn btn-quiet btn-icon"
           data-testid="redo-button"
           onClick={redo}
           disabled={!canRedo}
+          aria-label="Redo"
           title="Redo (Ctrl/Cmd+Shift+Z)"
         >
-          Redo
+          <Icon name="redo" />
         </button>
-        <button className="btn" data-testid="split-clip" disabled={!selectedClipId} onClick={splitSelected}>
-          Split at playhead
-        </button>
-        <button className="btn" data-testid="delete-clip" disabled={selectedClipIds.length === 0 && !selectedClipId} onClick={deleteSelected}>
-          Delete
-        </button>
-        <button className="btn" data-testid="add-text" onClick={addTextOverlay}>
-          Add Text Overlay
+        <span className="toolbar-divider" />
+        <button
+          type="button"
+          className="btn btn-quiet"
+          data-testid="split-clip"
+          disabled={!selectedClipId}
+          onClick={splitSelected}
+          aria-label="Split at playhead"
+          title="Split the selected clip at the playhead"
+        >
+          <Icon name="split" />
+          <span className="btn-label">Split</span>
         </button>
         <button
-          className="btn"
+          type="button"
+          className="btn btn-quiet"
+          data-testid="delete-clip"
+          disabled={selectedClipIds.length === 0 && !selectedClipId}
+          onClick={deleteSelected}
+          aria-label="Delete"
+          title="Delete selected clips (Delete)"
+        >
+          <Icon name="trash" />
+          <span className="btn-label">Delete</span>
+        </button>
+        <span className="toolbar-divider" />
+        <button
+          type="button"
+          className="btn btn-quiet"
+          data-testid="add-text"
+          onClick={addTextOverlay}
+          aria-label="Add text"
+          title="Add text at the playhead"
+        >
+          <Icon name="text" />
+          <span className="btn-label">Text</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet"
           data-testid="add-marker"
           onClick={() => addMarker()}
+          aria-label="Add marker"
           title="Add marker at playhead (M)"
         >
-          + Marker
+          <Icon name="marker" />
+          <span className="btn-label">Marker</span>
         </button>
+        <span className="toolbar-spacer" />
         <button
-          className="btn"
+          type="button"
+          className="btn btn-quiet btn-icon zoom-step"
           disabled={pxPerSecond <= minimumZoom}
           data-testid="zoom-out"
           onClick={() => setPxPerSecond(pxPerSecond / 1.25, minimumZoom)}
           aria-label="Zoom timeline out"
+          title="Zoom out"
         >
-          −
+          <Icon name="minus" />
         </button>
+        <Range
+          className="zoom-range"
+          min={minimumZoom}
+          max={240}
+          step="any"
+          value={pxPerSecond}
+          onChange={(event) => setPxPerSecond(Number(event.target.value), minimumZoom)}
+          aria-label="Timeline zoom"
+          data-testid="timeline-zoom"
+        />
         <button
-          className="btn"
+          type="button"
+          className="btn btn-quiet btn-icon zoom-step"
           disabled={pxPerSecond >= 240}
           data-testid="zoom-in"
           onClick={() => setPxPerSecond(pxPerSecond * 1.25, minimumZoom)}
           aria-label="Zoom timeline in"
+          title="Zoom in"
         >
-          +
+          <Icon name="plus" />
         </button>
-        <label className="zoom-label">
-          Zoom
-          <input
-            type="range"
-            min={minimumZoom}
-            max={240}
-            step="any"
-            value={pxPerSecond}
-            onChange={(event) => setPxPerSecond(Number(event.target.value), minimumZoom)}
-            aria-label="Timeline zoom"
-            data-testid="timeline-zoom"
-          />
-        </label>
         <button
-          className="btn"
+          type="button"
+          className="btn btn-quiet"
           data-testid="zoom-fit"
           onClick={fitToScreen}
+          aria-label="Fit timeline"
+          title="Fit the whole timeline"
         >
-          Fit
+          <Icon name="fit" />
+          <span className="btn-label">Fit</span>
         </button>
-        <span style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 'auto' }}>
-          Drag edges to trim • ? for shortcuts
-        </span>
+        <button
+          type="button"
+          className="btn btn-quiet btn-icon shortcuts-button"
+          onClick={onShowShortcuts}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+        >
+          <Icon name="help" />
+        </button>
       </div>
       <div className="timeline-scroll" ref={scrollRef}>
         <div
@@ -338,6 +391,7 @@ export function Timeline() {
             style={{ left: labelWidth + playhead * pxPerSecond }}
             data-testid="playhead"
           />
+          <div className="ruler-corner" />
           <div
             className="ruler"
             onPointerDown={(event) => {
@@ -350,17 +404,8 @@ export function Timeline() {
             }}
           >
             {ticks.map((tick) => (
-              <span
-                key={tick}
-                style={{
-                  position: 'absolute',
-                  left: labelWidth + tick * pxPerSecond,
-                  top: 6,
-                  color: 'var(--muted)',
-                  fontSize: 11,
-                }}
-              >
-                {tick}s
+              <span key={tick} className="tick" style={{ left: labelWidth + tick * pxPerSecond }}>
+                {formatTick(tick)}
               </span>
             ))}
             {markers.map((marker) => (
@@ -419,7 +464,8 @@ export function Timeline() {
           {tracks.map((track) => (
             <div className="track-row" key={track.id}>
               <div className="track-label" title={track.name}>
-                {trackLabelText(track.name, layoutMode)}
+                <Icon name={TRACK_ICONS[track.kind]} size={15} />
+                <span>{trackLabelText(track.name, layoutMode)}</span>
               </div>
               <div
                 className="track-lane"

@@ -4,12 +4,11 @@ import { readFileSync } from 'node:fs'
 
 test('compact workspace reserves a row for preview and stacks side panels on tablets', () => {
   const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
-  const compact = css.split('@media (max-width: 900px)')[1]
-  const [tablet, phone] = compact.split('@media (max-width: 767px)')
-  assert.match(tablet, /\.workspace\s*{[^}]*repeat\(2, minmax\(0, 1fr\)\)/)
-  assert.match(tablet, /\.preview-column\s*{[^}]*grid-column: 1 \/ -1/)
-  assert.match(tablet, /\.timeline-toolbar\s*{[^}]*overflow: auto/)
-  assert.match(phone, /\.app-shell\[data-layout="phone"\]|\.layout-phone/)
+  const tablet = String.raw`\.app-shell\[data-layout="tablet"\] `
+  assert.match(css, new RegExp(tablet + String.raw`\.workspace\s*{[^}]*repeat\(2, minmax\(0, 1fr\)\)`))
+  assert.match(css, new RegExp(tablet + String.raw`\.preview-column\s*{[^}]*grid-column: 1 \/ -1`))
+  assert.match(css, /\.timeline-toolbar\s*{[^}]*overflow: auto/)
+  assert.match(css, /\.app-shell\[data-layout="phone"\]\s*{/)
 })
 
 test('desktop panels clip overflow so the media bin cannot cover the timeline', () => {

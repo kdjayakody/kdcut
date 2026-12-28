@@ -18,8 +18,8 @@ export default defineConfig({
         short_name: 'KDCut',
         description:
           '100% browser-based, offline-first open-source video editor. No uploads, no watermarks, no subscriptions.',
-        theme_color: '#0b0d12',
-        background_color: '#0b0d12',
+        theme_color: '#191919',
+        background_color: '#191919',
         display: 'standalone',
         start_url: './',
         scope: './',

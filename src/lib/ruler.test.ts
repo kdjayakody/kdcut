@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { rulerTicks } from './ruler'
+import { formatTick, rulerTicks } from './ruler'
 
 it('retains whole seconds and four seconds of padding', () => {
   expect(rulerTicks(1.2)).toEqual([0, 1, 2, 3, 4, 5, 6])
@@ -19,4 +19,11 @@ it('keeps zoom-dependent intervals on short and long timelines', () => {
   const ticks = rulerTicks(86400, 5)
   expect(ticks.length).toBeLessThanOrEqual(1001)
   expect(ticks[1] % 5).toBe(0)
+})
+
+it('labels ticks in seconds, then minutes', () => {
+  expect(formatTick(0)).toBe('0s')
+  expect(formatTick(59)).toBe('59s')
+  expect(formatTick(65)).toBe('1:05')
+  expect(formatTick(3600)).toBe('60:00')
 })

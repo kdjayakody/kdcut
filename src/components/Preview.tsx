@@ -1,7 +1,60 @@
 import { useEffect, useRef } from 'react'
 import { mediaRuntime } from '../engine/runtime'
 import { formatTimecode } from '../lib/time'
+import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
+import { Icon } from './Icon'
+import { ImportButton } from './ImportButton'
+import { Range } from './Range'
+
+function EmptyState() {
+  const assets = useProjectStore((state) => state.assets)
+  const busy = useProjectStore((state) => Boolean(state.busyLabel))
+  const loadSampleProject = useProjectStore((state) => state.loadSampleProject)
+  const addAssetToTimeline = useProjectStore((state) => state.addAssetToTimeline)
+
+  if (assets.length > 0) {
+    return (
+      <div className="empty-state" data-testid="empty-state">
+        <h2>Your timeline is empty</h2>
+        <p>Add your imported media to start editing.</p>
+        <div className="empty-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => assets.forEach((asset) => addAssetToTimeline(asset.id))}
+          >
+            <Icon name="plus" />
+            Add all media
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="empty-state" data-testid="empty-state">
+      <h2>Start with a video, photo or sound</h2>
+      <p>Drop files here or import them. Nothing is uploaded.</p>
+      <div className="empty-actions">
+        <ImportButton className="btn btn-primary">
+          <Icon name="import" />
+          Import files
+        </ImportButton>
+        <button
+          type="button"
+          className="btn"
+          data-testid="empty-load-sample"
+          disabled={busy}
+          onClick={() => void loadSampleProject()}
+        >
+          Load sample project
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -20,6 +73,8 @@ export function Preview() {
   const setPlaying = useProjectStore((state) => state.setPlaying)
   const setVolume = useProjectStore((state) => state.setVolume)
   const toggleMute = useProjectStore((state) => state.toggleMute)
+  const stepFrame = useProjectStore((state) => state.stepFrame)
+  const { dragging, dropHandlers } = useFileDrop()
 
   useEffect(() => {
     if (playing) return
@@ -120,7 +175,7 @@ export function Preview() {
 
   return (
     <section className="preview-column">
-      <div className="preview-stage">
+      <div className={`preview-stage ${dragging ? 'drop-active' : ''}`} {...dropHandlers}>
         <div
           className="preview-frame"
           style={{
@@ -130,30 +185,11 @@ export function Preview() {
         >
           <canvas ref={canvasRef} width={width} height={height} data-testid="preview-canvas" />
         </div>
+        {clips.length === 0 ? <EmptyState /> : null}
       </div>
       <div className="transport">
-        <button className="btn btn-primary" data-testid="play-pause" onClick={togglePlay}>
-          {playing ? 'Pause' : 'Play'}
-        </button>
-        <button
-          className="btn"
-          onClick={() => {
-            setPlaying(false)
-            setPlayhead(0)
-          }}
-        >
-          Stop
-        </button>
-        <div className="timecode" data-testid="timecode">
-          {formatTimecode(playhead)} / {formatTimecode(totalDuration)}
-          {playing && playbackRate !== 1 ? (
-            <span className="speed-pill" data-testid="playback-rate">
-              {playbackRate}×
-            </span>
-          ) : null}
-        </div>
-        <input
-          type="range"
+        <Range
+          className="scrub"
           min={0}
           max={totalDuration}
           step={0.01}
@@ -162,24 +198,84 @@ export function Preview() {
             setPlaying(false)
             setPlayhead(Number(event.target.value))
           }}
-          style={{ flex: 1 }}
           aria-label="Scrub playhead"
           aria-valuetext={formatTimecode(clampedPlayhead)}
         />
-        <button className="btn" onClick={toggleMute} data-testid="mute-button">
-          {muted ? 'Unmute' : 'Mute'}
-        </button>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          onChange={(event) => setVolume(Number(event.target.value))}
-          aria-label="Volume"
-          aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
-          style={{ width: 90 }}
-        />
+        <div className="timecode" data-testid="timecode">
+          <span>{formatTimecode(playhead)}</span>
+          <span className="timecode-total">
+            <span className="timecode-slash"> / </span>
+            {formatTimecode(totalDuration)}
+          </span>
+          {playing && playbackRate !== 1 ? (
+            <span className="speed-pill" data-testid="playback-rate">
+              {playbackRate}×
+            </span>
+          ) : null}
+        </div>
+        <div className="transport-buttons">
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon"
+            aria-label="Stop and go to start"
+            title="Stop and go to start"
+            onClick={() => {
+              setPlaying(false)
+              setPlayhead(0)
+            }}
+          >
+            <Icon name="start" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon step"
+            aria-label="Back one frame"
+            title="Back one frame (←)"
+            onClick={() => stepFrame(-1)}
+          >
+            <Icon name="back" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-icon play"
+            data-testid="play-pause"
+            aria-label={playing ? 'Pause' : 'Play'}
+            title={playing ? 'Pause (Space)' : 'Play (Space)'}
+            onClick={togglePlay}
+          >
+            <Icon name={playing ? 'pause' : 'play'} size={20} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon step"
+            aria-label="Forward one frame"
+            title="Forward one frame (→)"
+            onClick={() => stepFrame(1)}
+          >
+            <Icon name="forward" />
+          </button>
+        </div>
+        <div className="transport-volume">
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon"
+            onClick={toggleMute}
+            data-testid="mute-button"
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            title={muted ? 'Unmute' : 'Mute'}
+          >
+            <Icon name={muted ? 'muted' : 'volume'} />
+          </button>
+          <Range
+            min={0}
+            max={1}
+            step={0.01}
+            value={volume}
+            onChange={(event) => setVolume(Number(event.target.value))}
+            aria-label="Volume"
+            aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
+          />
+        </div>
       </div>
     </section>
   )

@@ -4,7 +4,9 @@ import { Header } from './components/Header'
 import { Inspector } from './components/Inspector'
 import { MediaBin } from './components/MediaBin'
 import { Preview } from './components/Preview'
+import { Icon } from './components/Icon'
 import { ShortcutsModal } from './components/ShortcutsModal'
+import { StatusToast } from './components/StatusToast'
 import { Timeline } from './components/Timeline'
 import { useLayoutMode } from './lib/useLayoutMode'
 import { useProjectStore } from './store/projectStore'
@@ -197,7 +199,7 @@ export default function App() {
         <Preview />
         {phone ? null : <Inspector />}
       </div>
-      <Timeline />
+      <Timeline onShowShortcuts={() => setShowShortcuts(true)} />
       {phone ? (
         <>
           {mobileSheet ? (
@@ -218,7 +220,7 @@ export default function App() {
             aria-label="Media"
             tabIndex={-1}
           >
-            <MediaBin onSampleLoaded={() => setMobileSheet(null)} />
+            <MediaBin onSampleLoaded={() => setMobileSheet(null)} onClose={() => setMobileSheet(null)} />
           </div>
           <div
             className={`mobile-sheet ${mobileSheet === 'inspector' ? 'open' : ''}`}
@@ -230,12 +232,12 @@ export default function App() {
             aria-label="Properties"
             tabIndex={-1}
           >
-            <Inspector />
+            <Inspector onClose={() => setMobileSheet(null)} />
           </div>
           <nav className="mobile-dock" data-testid="mobile-dock" aria-label="Editor panels">
             <button
               type="button"
-              className={`btn ${mobileSheet === 'media' ? 'btn-primary' : ''}`}
+              className="btn dock-btn"
               data-testid="open-media-sheet"
               ref={mediaButtonRef}
               aria-controls="mobile-media-sheet"
@@ -243,11 +245,12 @@ export default function App() {
               aria-pressed={mobileSheet === 'media'}
               onClick={() => setMobileSheet((sheet) => (sheet === 'media' ? null : 'media'))}
             >
+              <Icon name="video" />
               Media
             </button>
             <button
               type="button"
-              className={`btn ${mobileSheet === 'inspector' ? 'btn-primary' : ''}`}
+              className="btn dock-btn"
               data-testid="open-inspector-sheet"
               ref={inspectorButtonRef}
               aria-controls="mobile-inspector-sheet"
@@ -255,11 +258,13 @@ export default function App() {
               aria-pressed={mobileSheet === 'inspector'}
               onClick={() => setMobileSheet((sheet) => (sheet === 'inspector' ? null : 'inspector'))}
             >
+              <Icon name="sliders" />
               Properties
             </button>
           </nav>
         </>
       ) : null}
+      <StatusToast />
       <ShortcutsModal open={showShortcuts} onClose={() => setShowShortcuts(false)} />
     </div>
   )

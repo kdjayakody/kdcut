@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS } from '../types'
+import { Icon } from './Icon'
 
 export function Header({ phone }: { phone: boolean }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
@@ -19,9 +20,6 @@ export function Header({ phone }: { phone: boolean }) {
   const duration = useProjectStore((state) => state.duration)
   const exportProgress = useProjectStore((state) => state.exportProgress)
   const busyLabel = useProjectStore((state) => state.busyLabel)
-  const saveFailed = useProjectStore((state) => state.saveFailed)
-  const editorMessage = useProjectStore((state) => state.statusMessage)
-  const statusMessage = saveFailed ? 'Autosave failed. Keep this tab open.' : editorMessage
   const setPlaying = useProjectStore((state) => state.setPlaying)
   const setCanvasSize = useProjectStore((state) => state.setCanvasSize)
   const setExportProgress = useProjectStore((state) => state.setExportProgress)
@@ -153,37 +151,16 @@ export function Header({ phone }: { phone: boolean }) {
     <header className="header">
       <div className="brand">
         <img src="./favicon.svg" alt="" />
-        <div>
-          <div>KDCut</div>
-          <div style={{ color: 'var(--muted)', fontSize: 12, fontWeight: 500 }}>
-            {projectName} · 100% browser-based, offline-first open-source video editor
-          </div>
+        <div className="brand-text">
+          <h1>KDCut</h1>
+          <span className="project-name">{projectName}</span>
         </div>
-      </div>
-      <div className="badge" data-testid="offline-badge">
-        100% Offline • Files stay on your device
       </div>
       <div className="header-actions">
-        <div role="status" aria-atomic="true">
-          {busyLabel ? <span className="header-status">{busyLabel}</span> : null}
-          {!busyLabel && statusMessage ? (
-            <span className="header-status" data-testid="status-message">
-              {statusMessage}
-            </span>
-          ) : null}
+        <div className="badge" data-testid="offline-badge">
+          <Icon name="lock" size={15} />
+          Works offline. Files stay on your device.
         </div>
-        {exporting ? (
-          <div className="export-progress">
-            <div
-              className="progress"
-              role="progressbar"
-              aria-label="Export progress"
-              aria-valuenow={Math.round((exportProgress ?? 0) * 100)}
-            >
-              <span style={{ width: `${Math.round((exportProgress ?? 0) * 100)}%` }} />
-            </div>
-          </div>
-        ) : null}
         <select
           className="preset-select"
           data-testid="aspect-preset"
@@ -213,7 +190,8 @@ export function Header({ phone }: { phone: boolean }) {
             onClick={() => setExportMenuOpen((open) => !open)}
             disabled={disabled}
           >
-            Export {menuVisible ? '▴' : '▾'}
+            <Icon name="export" />
+            Export
           </button>
           {menuVisible ? (
             <div
@@ -233,7 +211,7 @@ export function Header({ phone }: { phone: boolean }) {
               >
                 <span className="export-menu-title">Export video</span>
                 <span className="export-menu-hint">
-                  Full timeline · WebM / MP4 · saved locally
+                  Full timeline as WebM or MP4
                 </span>
               </button>
               <div className="export-menu-divider" role="separator" />
@@ -254,7 +232,7 @@ export function Header({ phone }: { phone: boolean }) {
                 >
                   <span className="export-menu-title">PNG still image</span>
                   <span className="export-menu-hint">
-                    Sharpest quality · {width}×{height} · at playhead
+                    Sharpest quality, {width}×{height}
                   </span>
                 </button>
                 <button
@@ -266,7 +244,7 @@ export function Header({ phone }: { phone: boolean }) {
                 >
                   <span className="export-menu-title">JPEG still image</span>
                   <span className="export-menu-hint">
-                    Smaller file · {width}×{height} · at playhead
+                    Smaller file, {width}×{height}
                   </span>
                 </button>
               </div>

@@ -1,8 +1,67 @@
 import { useRef } from 'react'
 import { CLIP_LABELS } from '../lib/labels'
+import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
+import type { ClipKind } from '../types'
+import { Icon, type IconName } from './Icon'
+import { Range } from './Range'
 
-export function Inspector() {
+const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
+  video: { name: 'Video clip', icon: 'video' },
+  audio: { name: 'Audio clip', icon: 'audio' },
+  image: { name: 'Image clip', icon: 'image' },
+  text: { name: 'Text clip', icon: 'text' },
+  generated: { name: 'Generated clip', icon: 'video' },
+}
+
+interface PercentFieldProps {
+  label: string
+  value: number
+  onChange: (value: number) => void
+}
+
+function PercentField({ label, value, onChange }: PercentFieldProps) {
+  const percent = `${Math.round(value * 100)}%`
+  return (
+    <label className="field">
+      <span className="field-row">
+        {label}
+        <span className="field-value" aria-hidden="true">{percent}</span>
+      </span>
+      <Range
+        min={0}
+        max={1}
+        step={0.01}
+        value={value}
+        aria-label={label}
+        aria-valuetext={percent}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </label>
+  )
+}
+
+function ProjectSummary() {
+  const width = useProjectStore((state) => state.width)
+  const height = useProjectStore((state) => state.height)
+  const clips = useProjectStore((state) => state.clips)
+  const duration = clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0)
+  return (
+    <>
+      <p className="hint">Select a clip or marker on the timeline to edit it.</p>
+      <dl className="summary">
+        <dt>Canvas</dt>
+        <dd>{width}×{height}</dd>
+        <dt>Length</dt>
+        <dd>{formatDuration(duration)}</dd>
+        <dt>Clips</dt>
+        <dd>{clips.length}</dd>
+      </dl>
+    </>
+  )
+}
+
+export function Inspector({ onClose }: { onClose?: () => void } = {}) {
   const labelSession = useRef<symbol | undefined>(undefined)
   const clip = useProjectStore(selectInspectorClip)
   const markers = useProjectStore((state) => state.markers)
@@ -15,13 +74,23 @@ export function Inspector() {
 
   return (
     <aside className="panel inspector">
-      <div className="panel-title">Inspector</div>
+      <div className="panel-title">
+        <h2>Properties</h2>
+        {onClose ? (
+          <button type="button" className="btn btn-quiet btn-icon" aria-label="Close properties" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        ) : null}
+      </div>
       <div className="inspector-body">
         {!clip && marker ? (
           <>
-            <div>
-              <div style={{ fontWeight: 700 }}>{marker.label || 'Marker'}</div>
-              <div style={{ color: 'var(--muted)', fontSize: 12 }}>timeline marker</div>
+            <div className="selection-head">
+              <Icon name="marker" />
+              <div>
+                <div className="selection-name">{marker.label || 'Marker'}</div>
+                <div className="asset-meta">Timeline marker</div>
+              </div>
             </div>
             <label className="field">
               Label
@@ -56,154 +125,28 @@ export function Inspector() {
               />
             </label>
             <button
+              type="button"
               className="btn"
               data-testid="delete-marker"
               onClick={() => deleteMarker(marker.id)}
             >
+              <Icon name="trash" />
               Delete marker
             </button>
           </>
         ) : !clip ? (
-          <p style={{ color: 'var(--muted)', fontSize: 13 }}>
-            Select a clip or marker on the timeline to edit its properties.
-          </p>
+          <ProjectSummary />
         ) : (
           <>
-            <div>
-              <div style={{ fontWeight: 700 }}>{clip.name}</div>
-              <div style={{ color: 'var(--muted)', fontSize: 12 }}>{clip.kind} clip</div>
-            </div>
-            <div className="field">
-              Label
-              <div data-testid="clip-label-colors" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {CLIP_LABELS.map((label) => (
-                  <button
-                    key={label.id}
-                    type="button"
-                    title={label.name}
-                    aria-label={`Label ${label.name}`}
-                    aria-pressed={clip.labelColor === label.hex}
-                    data-testid={`clip-label-${label.id}`}
-                    onClick={() => setClipLabelColor(label.hex)}
-                    style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: 6,
-                      border: clip.labelColor === label.hex ? '2px solid var(--text)' : '1px solid var(--border, #333)',
-                      background: label.hex,
-                      cursor: 'pointer',
-                    }}
-                  />
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setClipLabelColor(null)}
-                  aria-pressed={clip.labelColor === undefined}
-                  data-testid="clip-label-none"
-                  style={{
-                    height: 22,
-                    padding: '0 8px',
-                    borderRadius: 6,
-                    border: '1px solid var(--border, #333)',
-                    background: 'transparent',
-                    color: 'inherit',
-                    cursor: 'pointer',
-                  }}
-                >
-                  None
-                </button>
+            <div className="selection-head">
+              <Icon name={CLIP_KINDS[clip.kind].icon} />
+              <div>
+                <div className="selection-name" title={clip.name}>{clip.name}</div>
+                <div className="asset-meta">{CLIP_KINDS[clip.kind].name}</div>
               </div>
             </div>
-            <label className="field">
-              Start (seconds)
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={Number(clip.start.toFixed(2))}
-                onChange={(event) => updateClip(clip.id, { start: Number(event.target.value) })}
-              />
-            </label>
-            <label className="field">
-              Trim in
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={Number(clip.trimIn.toFixed(2))}
-                onChange={(event) => updateClip(clip.id, { trimIn: Number(event.target.value) })}
-              />
-            </label>
-            <label className="field">
-              Trim out
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={Number(clip.trimOut.toFixed(2))}
-                onChange={(event) => updateClip(clip.id, { trimOut: Number(event.target.value) })}
-              />
-            </label>
-            {clip.kind !== 'text' && clip.kind !== 'image' ? (
-              <label className="field">
-                Volume
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={clip.volume}
-                  onChange={(event) => updateClip(clip.id, { volume: Number(event.target.value) })}
-                />
-              </label>
-            ) : null}
-            {clip.kind !== 'audio' ? (
-              <>
-                <label className="field">
-                  Opacity
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={clip.opacity}
-                    onChange={(event) => updateClip(clip.id, { opacity: Number(event.target.value) })}
-                  />
-                </label>
-                <label className="field">
-                  Fade in (seconds)
-                  <input
-                    type="number"
-                    min={0}
-                    max={Number(clip.duration.toFixed(2))}
-                    step={0.05}
-                    data-testid="fade-in-input"
-                    value={Number((clip.fadeIn ?? 0).toFixed(2))}
-                    onChange={(event) => {
-                      const raw = event.target.value
-                      updateClip(clip.id, { fadeIn: raw === '' ? 0 : Number(raw) })
-                    }}
-                  />
-                </label>
-                <label className="field">
-                  Fade out (seconds)
-                  <input
-                    type="number"
-                    min={0}
-                    max={Number(clip.duration.toFixed(2))}
-                    step={0.05}
-                    data-testid="fade-out-input"
-                    value={Number((clip.fadeOut ?? 0).toFixed(2))}
-                    onChange={(event) => {
-                      const raw = event.target.value
-                      updateClip(clip.id, { fadeOut: raw === '' ? 0 : Number(raw) })
-                    }}
-                  />
-                </label>
-              </>
-            ) : null}
             {clip.kind === 'text' ? (
-              <>
+              <section className="group">
                 <label className="field">
                   Text
                   <textarea
@@ -220,58 +163,152 @@ export function Inspector() {
                     }}
                   />
                 </label>
-                <label className="field">
-                  Font size
-                  <input
-                    type="number"
-                    min={12}
-                    max={160}
-                    value={clip.fontSize ?? 48}
-                    onChange={(event) => updateClip(clip.id, { fontSize: Number(event.target.value) })}
-                  />
-                </label>
-                <label className="field">
-                  Color
-                  <input
-                    type="color"
-                    value={clip.color ?? '#ffffff'}
-                    onChange={(event) => updateClip(clip.id, { color: event.target.value })}
-                  />
-                </label>
-                <label className="field">
-                  Position X
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={clip.x ?? 0.5}
-                    onChange={(event) => updateClip(clip.id, { x: Number(event.target.value) })}
-                  />
-                </label>
-                <label className="field">
-                  Position Y
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={clip.y ?? 0.82}
-                    onChange={(event) => updateClip(clip.id, { y: Number(event.target.value) })}
-                  />
-                </label>
-                <label className="field">
-                  Duration
-                  <input
-                    type="number"
-                    min={0.1}
-                    step={0.01}
-                    value={Number(clip.duration.toFixed(2))}
-                    onChange={(event) => updateClip(clip.id, { duration: Number(event.target.value) })}
-                  />
-                </label>
-              </>
+                <div className="field-pair">
+                  <label className="field">
+                    Font size
+                    <input
+                      type="number"
+                      min={12}
+                      max={160}
+                      value={clip.fontSize ?? 48}
+                      onChange={(event) => updateClip(clip.id, { fontSize: Number(event.target.value) })}
+                    />
+                  </label>
+                  <label className="field">
+                    Color
+                    <input
+                      type="color"
+                      value={clip.color ?? '#ffffff'}
+                      onChange={(event) => updateClip(clip.id, { color: event.target.value })}
+                    />
+                  </label>
+                </div>
+                <PercentField label="Position X" value={clip.x ?? 0.5} onChange={(x) => updateClip(clip.id, { x })} />
+                <PercentField label="Position Y" value={clip.y ?? 0.82} onChange={(y) => updateClip(clip.id, { y })} />
+              </section>
             ) : null}
+            <section className="group">
+              <h3>Timing</h3>
+              <div className="field-pair">
+                <label className="field">
+                  Start (seconds)
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={Number(clip.start.toFixed(2))}
+                    onChange={(event) => updateClip(clip.id, { start: Number(event.target.value) })}
+                  />
+                </label>
+                {clip.kind === 'text' ? (
+                  <label className="field">
+                    Duration (seconds)
+                    <input
+                      type="number"
+                      min={0.1}
+                      step={0.01}
+                      value={Number(clip.duration.toFixed(2))}
+                      onChange={(event) => updateClip(clip.id, { duration: Number(event.target.value) })}
+                    />
+                  </label>
+                ) : null}
+              </div>
+              <div className="field-pair">
+                <label className="field">
+                  Trim in
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={Number(clip.trimIn.toFixed(2))}
+                    onChange={(event) => updateClip(clip.id, { trimIn: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="field">
+                  Trim out
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={Number(clip.trimOut.toFixed(2))}
+                    onChange={(event) => updateClip(clip.id, { trimOut: Number(event.target.value) })}
+                  />
+                </label>
+              </div>
+            </section>
+            {clip.kind !== 'text' && clip.kind !== 'image' ? (
+              <section className="group">
+                <h3>Sound</h3>
+                <PercentField label="Volume" value={clip.volume} onChange={(volume) => updateClip(clip.id, { volume })} />
+              </section>
+            ) : null}
+            {clip.kind !== 'audio' ? (
+              <section className="group">
+                <h3>Appearance</h3>
+                <PercentField label="Opacity" value={clip.opacity} onChange={(opacity) => updateClip(clip.id, { opacity })} />
+                <div className="field-pair">
+                  <label className="field">
+                    Fade in (seconds)
+                    <input
+                      type="number"
+                      min={0}
+                      max={Number(clip.duration.toFixed(2))}
+                      step={0.05}
+                      data-testid="fade-in-input"
+                      value={Number((clip.fadeIn ?? 0).toFixed(2))}
+                      onChange={(event) => {
+                        const raw = event.target.value
+                        updateClip(clip.id, { fadeIn: raw === '' ? 0 : Number(raw) })
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    Fade out (seconds)
+                    <input
+                      type="number"
+                      min={0}
+                      max={Number(clip.duration.toFixed(2))}
+                      step={0.05}
+                      data-testid="fade-out-input"
+                      value={Number((clip.fadeOut ?? 0).toFixed(2))}
+                      onChange={(event) => {
+                        const raw = event.target.value
+                        updateClip(clip.id, { fadeOut: raw === '' ? 0 : Number(raw) })
+                      }}
+                    />
+                  </label>
+                </div>
+              </section>
+            ) : null}
+            <section className="group">
+              <div className="field">
+                Timeline color
+                <div className="swatches" data-testid="clip-label-colors">
+                  {CLIP_LABELS.map((label) => (
+                    <button
+                      key={label.id}
+                      type="button"
+                      title={label.name}
+                      aria-label={`Label ${label.name}`}
+                      aria-pressed={clip.labelColor === label.hex}
+                      data-testid={`clip-label-${label.id}`}
+                      onClick={() => setClipLabelColor(label.hex)}
+                      className="swatch"
+                      style={{ background: label.hex }}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setClipLabelColor(null)}
+                    aria-pressed={clip.labelColor === undefined}
+                    data-testid="clip-label-none"
+                    className="swatch-none"
+                  >
+                    None
+                  </button>
+                </div>
+              </div>
+            </section>
           </>
         )}
       </div>
