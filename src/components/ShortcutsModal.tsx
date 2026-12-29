@@ -16,6 +16,8 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['Ctrl/Cmd + C'], label: 'Copy selected clip(s)' },
   { keys: ['Ctrl/Cmd + V'], label: 'Paste clip(s) at playhead' },
   { keys: ['Ctrl/Cmd + D'], label: 'Duplicate selected clip(s)' },
+  { keys: ['/'], label: 'Focus media search' },
+  { keys: ['Esc'], label: 'Clear media search, then return to timeline' },
   { keys: ['M'], label: 'Add marker at playhead' },
   { keys: ['[', ']'], label: 'Jump to previous / next marker' },
   { keys: ['Ctrl/Cmd + Z'], label: 'Undo' },

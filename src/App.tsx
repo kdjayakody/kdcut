@@ -20,6 +20,7 @@ export default function App() {
   const inspectorSheetRef = useRef<HTMLDivElement>(null)
   const mediaButtonRef = useRef<HTMLButtonElement>(null)
   const inspectorButtonRef = useRef<HTMLButtonElement>(null)
+  const mediaSearchRef = useRef<HTMLInputElement>(null)
   const previousSheet = useRef<typeof mobileSheet>(null)
   const hydrate = useProjectStore((state) => state.hydrate)
   const hydrated = useProjectStore((state) => state.hydrated)
@@ -122,6 +123,12 @@ export default function App() {
         setShowShortcuts((open) => !open)
         return
       }
+      if (event.key === '/') {
+        event.preventDefault()
+        if (phone) setMobileSheet('media')
+        setTimeout(() => mediaSearchRef.current?.focus(), 0)
+        return
+      }
       if (event.code === 'Space') {
         if (tag === 'BUTTON') return
         event.preventDefault()
@@ -195,7 +202,7 @@ export default function App() {
     <div className="app-shell" data-testid="app-shell" data-layout={layoutMode}>
       <Header phone={phone} />
       <div className="workspace">
-        {phone ? null : <MediaBin />}
+        {phone ? null : <MediaBin searchRef={mediaSearchRef} />}
         <Preview />
         {phone ? null : <Inspector />}
       </div>
@@ -220,7 +227,7 @@ export default function App() {
             aria-label="Media"
             tabIndex={-1}
           >
-            <MediaBin onSampleLoaded={() => setMobileSheet(null)} onClose={() => setMobileSheet(null)} />
+            <MediaBin searchRef={mediaSearchRef} onSampleLoaded={() => setMobileSheet(null)} onClose={() => setMobileSheet(null)} />
           </div>
           <div
             className={`mobile-sheet ${mobileSheet === 'inspector' ? 'open' : ''}`}

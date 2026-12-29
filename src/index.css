@@ -599,6 +599,11 @@ input[type="range"]::-moz-range-thumb {
   font-variant-numeric: tabular-nums;
 }
 
+/* Long file names and media types wrap inside the narrow Inspector (#275) */
+.media-info dd {
+  overflow-wrap: anywhere;
+}
+
 /* Preview */
 
 .preview-column {
