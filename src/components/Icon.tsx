@@ -24,6 +24,7 @@ const PATHS = {
   sliders: 'M4 8h9M17 8h3M15 5.5v5M4 16h3M11 16h9M9 13.5v5',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   close: 'M6 6l12 12M18 6 6 18',
+  copy: 'M9 9h10v10H9zM15 9V5H5v10h4',
 } as const
 
 export type IconName = keyof typeof PATHS

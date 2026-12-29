@@ -4,6 +4,7 @@ import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
 import type { ClipKind } from '../types'
 import { Icon, type IconName } from './Icon'
+import { MediaInfo } from './MediaInfo'
 import { Range } from './Range'
 
 const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
@@ -71,6 +72,8 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
   const updateMarker = useProjectStore((state) => state.updateMarker)
   const deleteMarker = useProjectStore((state) => state.deleteMarker)
   const marker = markers.find((item) => item.id === selectedMarkerId)
+  const assets = useProjectStore((state) => state.assets)
+  const asset = clip?.assetId ? assets.find((item) => item.id === clip.assetId) : undefined
 
   return (
     <aside className="panel inspector">
@@ -145,6 +148,7 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 <div className="asset-meta">{CLIP_KINDS[clip.kind].name}</div>
               </div>
             </div>
+            {asset ? <MediaInfo asset={asset} /> : null}
             {clip.kind === 'text' ? (
               <section className="group">
                 <label className="field">
