@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { buildMediaInfo, copyMediaInfo, type CopyStatus } from '../lib/mediaInfo'
 import type { MediaAsset } from '../types'
 import { Icon } from './Icon'
@@ -6,12 +6,28 @@ import { Icon } from './Icon'
 export function MediaInfo({ asset }: { asset: MediaAsset }) {
   const [status, setStatus] = useState<CopyStatus>('idle')
   const rows = buildMediaInfo(asset)
+  const resetTimer = useRef<number | undefined>(undefined)
+  const copyRequest = useRef(0)
+
+  useEffect(() => () => {
+    copyRequest.current += 1
+    window.clearTimeout(resetTimer.current)
+  }, [])
 
   const onCopy = async () => {
+    const request = ++copyRequest.current
     const next = await copyMediaInfo(asset)
+    // Ignore a result from an older click or an inspector that has been replaced.
+    if (request !== copyRequest.current) return
+
+    window.clearTimeout(resetTimer.current)
+    resetTimer.current = undefined
     setStatus(next)
     if (next === 'copied') {
-      window.setTimeout(() => setStatus('idle'), 2000)
+      resetTimer.current = window.setTimeout(() => {
+        resetTimer.current = undefined
+        setStatus('idle')
+      }, 2000)
     }
   }
 

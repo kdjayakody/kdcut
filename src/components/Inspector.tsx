@@ -157,7 +157,7 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 <div className="asset-meta">{CLIP_KINDS[clip.kind].name}</div>
               </div>
             </div>
-            {asset ? <MediaInfo asset={asset} /> : null}
+            {asset ? <MediaInfo key={asset.id} asset={asset} /> : null}
             {clip.kind === 'text' ? (
               <section className="group">
                 <label className="field" htmlFor="text-content">
