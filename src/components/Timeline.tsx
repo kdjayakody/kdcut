@@ -1,6 +1,6 @@
 import { formatTick, rulerTicks } from '../lib/ruler'
 import { clampFades, supportsVisualFade } from '../lib/fade'
-import { pinchZoom, trackLabelText, trackLabelWidth, zoomScrollLeft } from '../lib/layout'
+import { pinchZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft } from '../lib/layout'
 import { clamp } from '../lib/time'
 import { useLayoutMode } from '../lib/useLayoutMode'
 import {
@@ -145,13 +145,34 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     const el = timelineRef.current
     if (!el) return
     const onWheel = (event: WheelEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return
+      if (event.ctrlKey || event.metaKey) {
+        if (!event.deltaY) return
+        event.preventDefault()
+        // Scale small trackpad deltas smoothly, up to one toolbar step per tick.
+        const steps = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+          ? clamp(-event.deltaY / 100, -1, 1)
+          : -Math.sign(event.deltaY)
+        zoomBy(steps, event.clientX)
+        return
+      }
+      const scrollEl = scrollRef.current
+      if (!scrollEl || !scrollEl.contains(event.target as Node)) return
+      const horizontalDelta = timelineWheelScrollDelta({
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        deltaMode: event.deltaMode,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        scrollHeight: scrollEl.scrollHeight,
+        clientHeight: scrollEl.clientHeight,
+        scrollWidth: scrollEl.scrollWidth,
+        clientWidth: scrollEl.clientWidth,
+      })
+      if (horizontalDelta === null) return
       event.preventDefault()
-      // Scale small trackpad deltas smoothly, up to one toolbar step per tick.
-      const steps = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
-        ? clamp(-event.deltaY / 100, -1, 1)
-        : -Math.sign(event.deltaY)
-      zoomBy(steps, event.clientX)
+      scrollEl.scrollLeft += horizontalDelta
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)

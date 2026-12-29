@@ -43,3 +43,34 @@ export function trackLabelText(name: string, mode: LayoutMode): string {
   if (mode !== 'phone') return name
   return name.trim().split(/\s+/)[0] || name
 }
+
+const WHEEL_LINE_PX = 40
+
+/**
+ * Computes the horizontal pixel delta to add to `scrollLeft` for a timeline wheel event,
+ * or `null` when the browser should handle the wheel event natively.
+ */
+export function timelineWheelScrollDelta(input: {
+  deltaX: number
+  deltaY: number
+  deltaMode: number
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  altKey?: boolean
+  scrollHeight: number
+  clientHeight: number
+  scrollWidth: number
+  clientWidth: number
+}): number | null {
+  if (input.ctrlKey || input.metaKey || input.altKey) return null
+  if (input.deltaX !== 0 || input.deltaY === 0) return null
+  if (input.scrollWidth <= input.clientWidth) return null
+
+  const hasVerticalOverflow = input.scrollHeight > input.clientHeight
+  if (hasVerticalOverflow && !input.shiftKey) return null
+
+  if (input.deltaMode === 1) return input.deltaY * WHEEL_LINE_PX
+  if (input.deltaMode === 2) return input.deltaY * Math.max(input.clientWidth, 1)
+  return input.deltaY
+}

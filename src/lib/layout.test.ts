@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layoutModeForSize, pinchZoom, trackLabelText, trackLabelWidth, zoomScrollLeft } from './layout'
+import { layoutModeForSize, pinchZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft } from './layout'
 
 describe('layoutModeForSize', () => {
   it('uses the phone studio on small portrait screens', () => {
@@ -64,5 +64,46 @@ describe('trackLabelWidth', () => {
   it('shortens track names on phones', () => {
     expect(trackLabelText('V1  Video / Image', 'phone')).toBe('V1')
     expect(trackLabelText('V1  Video / Image', 'desktop')).toBe('V1  Video / Image')
+  })
+})
+
+describe('timelineWheelScrollDelta', () => {
+  const base = {
+    deltaX: 0,
+    deltaY: 120,
+    deltaMode: 0,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    scrollHeight: 200,
+    clientHeight: 200,
+    scrollWidth: 1600,
+    clientWidth: 800,
+  }
+
+  it('converts plain vertical wheel deltas into horizontal scroll when tracks fit vertically', () => {
+    expect(timelineWheelScrollDelta(base)).toBe(120)
+    expect(timelineWheelScrollDelta({ ...base, deltaY: -80 })).toBe(-80)
+  })
+
+  it('respects line and page delta modes', () => {
+    expect(timelineWheelScrollDelta({ ...base, deltaMode: 1, deltaY: 3 })).toBe(120)
+    expect(timelineWheelScrollDelta({ ...base, deltaMode: 2, deltaY: 1 })).toBe(800)
+  })
+
+  it('keeps native vertical scrolling when tracks overflow vertically unless Shift is held', () => {
+    const overflowing = { ...base, scrollHeight: 420, clientHeight: 200 }
+    expect(timelineWheelScrollDelta(overflowing)).toBeNull()
+    expect(timelineWheelScrollDelta({ ...overflowing, shiftKey: true })).toBe(120)
+  })
+
+  it('leaves zoom, trackpad horizontal scroll, and non-overflowing timelines untouched', () => {
+    expect(timelineWheelScrollDelta({ ...base, ctrlKey: true })).toBeNull()
+    expect(timelineWheelScrollDelta({ ...base, metaKey: true })).toBeNull()
+    expect(timelineWheelScrollDelta({ ...base, altKey: true })).toBeNull()
+    expect(timelineWheelScrollDelta({ ...base, deltaX: 25 })).toBeNull()
+    expect(timelineWheelScrollDelta({ ...base, deltaY: 0 })).toBeNull()
+    expect(timelineWheelScrollDelta({ ...base, scrollWidth: 800, clientWidth: 800 })).toBeNull()
   })
 })
