@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import { CLIP_LABELS } from '../lib/labels'
 import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
@@ -22,13 +22,16 @@ interface PercentFieldProps {
 
 function PercentField({ label, value, onChange }: PercentFieldProps) {
   const percent = `${Math.round(value * 100)}%`
+  const fieldId = useId().replace(/:/g, '')
   return (
-    <label className="field">
+    <label className="field" htmlFor={fieldId}>
       <span className="field-row">
         {label}
         <span className="field-value" aria-hidden="true">{percent}</span>
       </span>
       <Range
+        id={fieldId}
+        name={label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}
         min={0}
         max={1}
         step={0.01}
@@ -92,10 +95,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 <div className="asset-meta">Timeline marker</div>
               </div>
             </div>
-            <label className="field">
+            <label className="field" htmlFor="marker-label">
               Label
               <input
                 type="text"
+                id="marker-label"
+                name="marker-label"
                 data-testid="marker-label-input"
                 key={marker.id}
                 onFocus={() => { labelSession.current = Symbol() }}
@@ -104,10 +109,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 onChange={(event) => updateMarker(marker.id, { label: event.target.value }, labelSession.current)}
               />
             </label>
-            <label className="field">
+            <label className="field" htmlFor="marker-time">
               Time (seconds)
               <input
                 type="number"
+                id="marker-time"
+                name="marker-time"
                 min={0}
                 step={0.01}
                 data-testid="marker-time-input"
@@ -115,11 +122,13 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 onChange={(event) => updateMarker(marker.id, { time: Number(event.target.value) })}
               />
             </label>
-            <label className="field">
+            <label className="field" htmlFor="marker-color">
               Color
               <input
                 type="color"
                 data-testid="marker-color-input"
+                id="marker-color"
+                name="marker-color"
                 value={marker.color}
                 onChange={(event) => updateMarker(marker.id, { color: event.target.value })}
               />
@@ -147,9 +156,11 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
             </div>
             {clip.kind === 'text' ? (
               <section className="group">
-                <label className="field">
+                <label className="field" htmlFor="text-content">
                   Text
                   <textarea
+                  id="text-content"
+                  name="text-content"
                     data-testid="text-content"
                     rows={3}
                     value={clip.text ?? ''}
@@ -164,20 +175,24 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                   />
                 </label>
                 <div className="field-pair">
-                  <label className="field">
+                  <label className="field" htmlFor="font-size">
                     Font size
                     <input
                       type="number"
+                      id="font-size"
+                      name="font-size"
                       min={12}
                       max={160}
                       value={clip.fontSize ?? 48}
                       onChange={(event) => updateClip(clip.id, { fontSize: Number(event.target.value) })}
                     />
                   </label>
-                  <label className="field">
+                  <label className="field" htmlFor="text-color">
                     Color
                     <input
                       type="color"
+                      id="text-color"
+                      name="text-color"
                       value={clip.color ?? '#ffffff'}
                       onChange={(event) => updateClip(clip.id, { color: event.target.value })}
                     />
@@ -190,10 +205,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
             <section className="group">
               <h3>Timing</h3>
               <div className="field-pair">
-                <label className="field">
+                <label className="field" htmlFor="clip-start">
                   Start (seconds)
                   <input
                     type="number"
+                    id="clip-start"
+                    name="clip-start"
                     min={0}
                     step={0.01}
                     value={Number(clip.start.toFixed(2))}
@@ -201,10 +218,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                   />
                 </label>
                 {clip.kind === 'text' ? (
-                  <label className="field">
+                  <label className="field" htmlFor="clip-duration">
                     Duration (seconds)
                     <input
                       type="number"
+                      id="clip-duration"
+                      name="clip-duration"
                       min={0.1}
                       step={0.01}
                       value={Number(clip.duration.toFixed(2))}
@@ -214,20 +233,24 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 ) : null}
               </div>
               <div className="field-pair">
-                <label className="field">
+                <label className="field" htmlFor="trim-in">
                   Trim in
                   <input
                     type="number"
+                    id="trim-in"
+                    name="trim-in"
                     min={0}
                     step={0.01}
                     value={Number(clip.trimIn.toFixed(2))}
                     onChange={(event) => updateClip(clip.id, { trimIn: Number(event.target.value) })}
                   />
                 </label>
-                <label className="field">
+                <label className="field" htmlFor="trim-out">
                   Trim out
                   <input
                     type="number"
+                    id="trim-out"
+                    name="trim-out"
                     min={0}
                     step={0.01}
                     value={Number(clip.trimOut.toFixed(2))}
@@ -247,10 +270,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                 <h3>Appearance</h3>
                 <PercentField label="Opacity" value={clip.opacity} onChange={(opacity) => updateClip(clip.id, { opacity })} />
                 <div className="field-pair">
-                  <label className="field">
+                  <label className="field" htmlFor="fade-in">
                     Fade in (seconds)
                     <input
                       type="number"
+                      id="fade-in"
+                      name="fade-in"
                       min={0}
                       max={Number(clip.duration.toFixed(2))}
                       step={0.05}
@@ -262,10 +287,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                       }}
                     />
                   </label>
-                  <label className="field">
+                  <label className="field" htmlFor="fade-out">
                     Fade out (seconds)
                     <input
                       type="number"
+                      id="fade-out"
+                      name="fade-out"
                       min={0}
                       max={Number(clip.duration.toFixed(2))}
                       step={0.05}
