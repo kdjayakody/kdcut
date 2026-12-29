@@ -333,7 +333,7 @@ export function Timeline({ onShowShortcuts }: { onShowShortcuts: () => void }) {
           <Icon name="help" />
         </button>
       </div>
-      <div className="timeline-scroll" ref={scrollRef}>
+      <div className="timeline-scroll" ref={scrollRef} tabIndex={-1} data-testid="timeline-scroll">
         <div
           className="timeline-inner"
           ref={innerRef}

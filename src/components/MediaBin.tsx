@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { DEFAULT_BIN_VIEW, type BinKind, type BinSort, binAssets, isNarrowed, loadBinView, saveBinView } from '../lib/mediaBinView'
+import { mediaSearchEscapeAction } from '../lib/shortcuts'
 import { formatDuration } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
@@ -10,6 +11,7 @@ import { ImportButton } from './ImportButton'
 interface MediaBinProps {
   onSampleLoaded?: () => void
   onClose?: () => void
+  searchRef?: React.RefObject<HTMLInputElement | null>
 }
 
 const KIND_NAMES = { video: 'Video', audio: 'Audio', image: 'Image' } as const
@@ -40,7 +42,7 @@ function AssetThumb({ asset }: { asset: MediaAsset }) {
   )
 }
 
-export function MediaBin({ onSampleLoaded, onClose }: MediaBinProps = {}) {
+export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps = {}) {
   const assets = useProjectStore((state) => state.assets)
   const clips = useProjectStore((state) => state.clips)
   const addAssetToTimeline = useProjectStore((state) => state.addAssetToTimeline)
@@ -94,12 +96,24 @@ export function MediaBin({ onSampleLoaded, onClose }: MediaBinProps = {}) {
       {assets.length > 0 ? (
         <div className="media-find">
           <input
+            ref={searchRef}
             type="search"
             className="input"
             aria-label="Search media"
             placeholder="Search by name"
             value={view.query}
             onChange={(event) => change({ query: event.target.value })}
+            onKeyDown={(event) => {
+              const action = mediaSearchEscapeAction(event.key, view.query)
+              if (action === 'none') return
+              event.preventDefault()
+              event.stopPropagation()
+              if (action === 'clear') {
+                change({ query: '' })
+                return
+              }
+              ;(document.querySelector('[data-testid="timeline-scroll"]') as HTMLElement | null)?.focus()
+            }}
           />
           <label className="media-sort">
             <span className="sr-only">Sort media</span>
