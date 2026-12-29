@@ -7,6 +7,7 @@ import { useProjectStore } from '../store/projectStore'
 import type { MediaAsset } from '../types'
 import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
+import { MediaName } from './MediaName'
 
 interface MediaBinProps {
   onSampleLoaded?: () => void
@@ -107,7 +108,7 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
             value={view.query}
             onChange={(event) => change({ query: event.target.value })}
             onKeyDown={(event) => {
-              const action = mediaSearchEscapeAction(event.key, view.query)
+              const action = mediaSearchEscapeAction(event.key, view.query, Boolean(onClose))
               if (action === 'none') return
               event.preventDefault()
               event.stopPropagation()
@@ -115,6 +116,8 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
                 change({ query: '' })
                 return
               }
+              // (the sheet closes first: the focus must not land behind it)
+              if (action === 'close') onClose?.()
               ;(document.querySelector('[data-testid="timeline-scroll"]') as HTMLElement | null)?.focus()
             }}
           />
@@ -171,7 +174,7 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
             <div className="asset-card" key={asset.id}>
               <AssetThumb asset={asset} />
               <div className="asset-info">
-                <div className="asset-name" title={asset.name}>{asset.name}</div>
+                <MediaName name={asset.name} />
                 <div className="asset-meta">
                   {KIND_NAMES[asset.kind]}
                   {asset.kind === 'image' ? '' : `, ${formatDuration(asset.duration)}`}

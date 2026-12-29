@@ -21,6 +21,14 @@ describe('mediaSearchEscapeAction', () => {
     expect(mediaSearchEscapeAction('Escape', '')).toBe('blur')
   })
 
+  it('closes the media sheet on escape when the query is empty and the sheet is open', () => {
+    expect(mediaSearchEscapeAction('Escape', '', true)).toBe('close')
+  })
+
+  it('clears the query before closing the sheet', () => {
+    expect(mediaSearchEscapeAction('Escape', 'cat', true)).toBe('clear')
+  })
+
   it('ignores other keys', () => {
     expect(mediaSearchEscapeAction('Enter', 'cat')).toBe('none')
   })

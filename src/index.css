@@ -485,12 +485,26 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .asset-name {
+  position: relative;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.asset-name-display {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  font-size: 13px;
+  overflow: hidden;
+}
+
+/* Measure natural wrapping at the same width without clipping or affecting the card. */
+.asset-name-measure {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .asset-meta {
