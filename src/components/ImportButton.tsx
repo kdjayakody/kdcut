@@ -1,9 +1,10 @@
-import { useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { ACCEPT_MEDIA } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 
 export function ImportButton({ className, children }: { className: string; children: ReactNode }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const inputId = useId().replace(/:/g, '')
   const importFiles = useProjectStore((state) => state.importFiles)
   const busy = useProjectStore((state) => Boolean(state.busyLabel))
 
@@ -14,6 +15,8 @@ export function ImportButton({ className, children }: { className: string; child
       </button>
       <input
         ref={inputRef}
+        id={inputId}
+        name="import-files"
         type="file"
         accept={ACCEPT_MEDIA}
         multiple

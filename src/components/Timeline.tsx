@@ -292,6 +292,8 @@ export function Timeline({ onShowShortcuts }: { onShowShortcuts: () => void }) {
           <Icon name="minus" />
         </button>
         <Range
+          id="timeline-zoom"
+          name="timeline-zoom"
           className="zoom-range"
           min={minimumZoom}
           max={240}

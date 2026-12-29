@@ -93,7 +93,10 @@ export function MediaBin({ onSampleLoaded, onClose }: MediaBinProps = {}) {
       </div>
       {assets.length > 0 ? (
         <div className="media-find">
+          <label className="sr-only" htmlFor="media-search">Search media</label>
           <input
+            id="media-search"
+            name="media-search"
             type="search"
             className="input"
             aria-label="Search media"
@@ -101,9 +104,11 @@ export function MediaBin({ onSampleLoaded, onClose }: MediaBinProps = {}) {
             value={view.query}
             onChange={(event) => change({ query: event.target.value })}
           />
-          <label className="media-sort">
+          <label className="media-sort" htmlFor="media-sort">
             <span className="sr-only">Sort media</span>
             <select
+              id="media-sort"
+              name="media-sort"
               className="input"
               aria-label="Sort media"
               value={view.sort}

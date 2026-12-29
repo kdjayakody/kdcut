@@ -162,6 +162,8 @@ export function Header({ phone }: { phone: boolean }) {
           Works offline. Files stay on your device.
         </div>
         <select
+          id="aspect-preset"
+          name="aspect-preset"
           className="preset-select"
           data-testid="aspect-preset"
           aria-label="Aspect ratio preset"

@@ -189,6 +189,8 @@ export function Preview() {
       </div>
       <div className="transport">
         <Range
+          id="scrub-playhead"
+          name="scrub-playhead"
           className="scrub"
           min={0}
           max={totalDuration}
@@ -267,6 +269,8 @@ export function Preview() {
             <Icon name={muted ? 'muted' : 'volume'} />
           </button>
           <Range
+            id="preview-volume"
+            name="preview-volume"
             min={0}
             max={1}
             step={0.01}
