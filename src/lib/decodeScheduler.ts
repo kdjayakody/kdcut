@@ -41,7 +41,7 @@ export class DecodeScheduler {
   async getFrame(asset: MediaAsset, timeSec: number): Promise<VideoFrame | null> {
     if (asset.kind !== 'video') return null
     const timeUs = Math.round(Math.max(0, timeSec) * 1_000_000)
-    const cached = this.cache.nearest(asset.id, timeUs, 20_000)
+    const cached = this.cache.nearest(asset.id, timeUs, 2_000)
     if (cached) return cached
 
     const key = FrameCache.key(asset.id, timeUs)
@@ -132,7 +132,7 @@ export class DecodeScheduler {
       this.cache.set(asset.id, extra.timestamp, extra)
     }
     this.cache.set(asset.id, decoded.timestampUs, decoded.frame)
-    return this.cache.nearest(asset.id, timeUs, 20_000) ?? decoded.frame
+    return this.cache.nearest(asset.id, timeUs, 2_000) ?? decoded.frame
   }
 }
 
