@@ -68,6 +68,7 @@ export function Preview() {
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
   const duration = useProjectStore((state) => state.duration)
+  const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
@@ -170,7 +171,8 @@ export function Preview() {
     return () => cancelAnimationFrame(frame)
   }, [playing])
 
-  const totalDuration = duration()
+  const clipDuration = duration()
+  const totalDuration = Math.max(clipDuration, seekLimit())
   const clampedPlayhead = Math.min(playhead, totalDuration)
 
   return (
@@ -207,7 +209,7 @@ export function Preview() {
           <span>{formatTimecode(playhead)}</span>
           <span className="timecode-total">
             <span className="timecode-slash"> / </span>
-            {formatTimecode(totalDuration)}
+            {formatTimecode(clipDuration)}
           </span>
           {playing && playbackRate !== 1 ? (
             <span className="speed-pill" data-testid="playback-rate">

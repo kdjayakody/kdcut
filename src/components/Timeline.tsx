@@ -62,10 +62,11 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const layoutMode = useLayoutMode()
   const labelWidth = trackLabelWidth(layoutMode)
 
-  const totalDuration = useMemo(
-    () => Math.max(clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0), 1),
-    [clips],
-  )
+  const totalDuration = useMemo(() => {
+    const clipEnd = clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0)
+    const markerEnd = markers.reduce((max, marker) => Math.max(max, marker.time), 0)
+    return Math.max(clipEnd, markerEnd, 1)
+  }, [clips, markers])
   const pinchRef = useRef<{ distance: number; zoom: number } | null>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)

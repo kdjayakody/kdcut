@@ -647,6 +647,25 @@ it('keeps the Inspector inside the range after Ctrl-clicks and stale primary IDs
   expect(selectInspectorClip(read())).toBeUndefined()
 })
 
+it('keeps markers reachable after the timeline gets shorter', () => {
+  seedStore([sampleVideoAsset], [{ ...sampleVideoClip, duration: 5, trimOut: 5 }])
+  const read = useProjectStore.getState
+  read().setPlayhead(5)
+  read().addMarker(5)
+  const marker = read().markers[0]
+  expect(marker.time).toBe(5)
+  read().trimClip(sampleVideoClip.id, 'end', 3)
+  expect(read().duration()).toBe(3)
+  expect(read().markers[0].time).toBe(5)
+  expect(read().seekLimit()).toBe(5)
+  read().setPlayhead(0)
+  read().jumpToNextMarker()
+  expect(read().playhead).toBe(5)
+  expect(read().selectedMarkerId).toBe(marker.id)
+  read().jumpToEditPoint(1)
+  expect(read().playhead).toBe(5)
+})
+
 it('groups consecutive Inspector edits of the same field into one undo step', () => {
   seedStore([sampleVideoAsset], [sampleVideoClip])
   const read = useProjectStore.getState

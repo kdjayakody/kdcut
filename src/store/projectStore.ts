@@ -99,6 +99,14 @@ function timelineDuration(clips: TimelineClip[]): number {
   return clips.reduce((max, clip) => Math.max(max, clipEnd(clip)), 1)
 }
 
+function markerExtent(markers: TimelineMarker[]): number {
+  return markers.reduce((max, marker) => Math.max(max, marker.time), 0)
+}
+
+function seekLimit(clips: TimelineClip[], markers: TimelineMarker[]): number {
+  return Math.max(timelineDuration(clips), markerExtent(markers))
+}
+
 function nextStartOnTrack(clips: TimelineClip[], trackId: string): number {
   return clips
     .filter((clip) => clip.trackId === trackId)
@@ -131,6 +139,7 @@ interface EditorState {
   saveFailed: boolean
   statusMessage: string | null
   duration: () => number
+  seekLimit: () => number
   setPlayhead: (time: number) => void
   setPlaying: (playing: boolean) => void
   togglePlay: () => void
@@ -265,8 +274,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
   duration: () => timelineDuration(get().clips),
 
+  seekLimit: () => seekLimit(get().clips, get().markers),
+
   setPlayhead: (time) => {
-    const duration = get().duration()
+    const duration = get().seekLimit()
     const snapped = snapToMarkerTime(time, get().markers, get().pxPerSecond)
     set({ playhead: clamp(snapped, 0, duration) })
   },
@@ -305,12 +316,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   stepFrame: (frames) => {
-    const { playhead, duration } = get()
+    const { playhead, seekLimit } = get()
     const frameDuration = 1 / 30
     set({
       playing: false,
       playbackRate: 1,
-      playhead: clamp(playhead + frames * frameDuration, 0, duration()),
+      playhead: clamp(playhead + frames * frameDuration, 0, seekLimit()),
     })
   },
 
@@ -385,8 +396,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   })),
 
   addMarker: (time) => {
-    const { playhead, markers, duration } = get()
-    const markerTime = clamp(snapTime(time ?? playhead), 0, duration())
+    const { playhead, markers } = get()
+    const markerTime = clamp(snapTime(time ?? playhead), 0, get().seekLimit())
     const marker: TimelineMarker = {
       id: createId('marker'),
       time: markerTime,
@@ -442,13 +453,13 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   jumpToEditPoint: (direction) => {
-    const { clips, markers, playhead, duration } = get()
+    const { clips, markers, playhead, seekLimit } = get()
     const target = nextEditPoint(playhead, clips, markers, direction)
     if (target === null) return
     set({
       playing: false,
       playbackRate: 1,
-      playhead: clamp(target, 0, duration()),
+      playhead: clamp(target, 0, seekLimit()),
       selectedMarkerId: null,
       selectedClipId: null,
       selectedClipIds: [],
@@ -456,7 +467,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   jumpToNextMarker: () => {
-    const { markers, playhead, duration } = get()
+    const { markers, playhead, seekLimit } = get()
     const next = [...markers]
       .sort((a, b) => a.time - b.time)
       .find((marker) => marker.time > playhead + 0.01)
@@ -464,7 +475,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({
       playing: false,
       playbackRate: 1,
-      playhead: clamp(next.time, 0, duration()),
+      playhead: clamp(next.time, 0, seekLimit()),
       selectedMarkerId: next.id,
       selectedClipId: null,
       selectedClipIds: [],
