@@ -36,6 +36,24 @@ const commands: EngineCommand[] = [
   { v: 1, type: 'DeleteClips', ids: ['clip_1'] },
 ]
 
+describe('split frame snapping', () => {
+  it('snaps a blade split onto the project frame in the TypeScript fallback', () => {
+    const framed: TimelineState = {
+      ...state,
+      frameRate: 30,
+      clips: [{ ...state.clips[0], duration: 12, trimOut: 12 }],
+    }
+    const result = applyFallbackCommand(framed, {
+      v: 1, type: 'SplitClip', clipId: 'clip_1', playhead: 10.89, newClipId: 'clip_2',
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.timeline.clips[1].start).toBeCloseTo(Math.round(10.89 * 30) / 30, 8)
+      expect(result.timeline.clips[0].start + result.timeline.clips[0].duration).toBeCloseTo(result.timeline.clips[1].start, 8)
+    }
+  })
+})
+
 describe('wasm parity', () => {
   it.skipIf(!existsSync(wasmPath) || !existsSync(jsPath))(
     'matches the TypeScript fallback for split, trim, move and delete',
@@ -50,6 +68,28 @@ describe('wasm parity', () => {
         if (fallback.ok && wasm.ok) {
           expect(wasm.timeline.clips).toEqual(fallback.timeline.clips)
         }
+      }
+    },
+  )
+
+  it.skipIf(!existsSync(wasmPath) || !existsSync(jsPath))(
+    'snaps an off-frame split to the project frame in both engines',
+    async () => {
+      const core = await import(/* @vite-ignore */ jsPath)
+      await core.default({ module_or_path: readFileSync(wasmPath) })
+      const framed: TimelineState = {
+        ...state,
+        frameRate: 30,
+        clips: [{ ...state.clips[0], duration: 12, trimOut: 12 }],
+      }
+      const command: EngineCommand = { v: 1, type: 'SplitClip', clipId: 'clip_1', playhead: 10.89, newClipId: 'clip_2' }
+      const fallback = applyFallbackCommand(framed, command)
+      const wasm = JSON.parse(core.apply_command(JSON.stringify(framed), JSON.stringify(command)))
+      expect(fallback.ok).toBe(true)
+      expect(wasm.ok).toBe(true)
+      if (fallback.ok && wasm.ok) {
+        expect(fallback.timeline.clips[1].start).toBeCloseTo(Math.round(10.89 * 30) / 30, 8)
+        expect(wasm.timeline.clips).toEqual(fallback.timeline.clips)
       }
     },
   )

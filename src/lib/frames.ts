@@ -32,7 +32,9 @@ export function normalizeClipTimes<T extends { start: number; duration: number; 
   fps: number,
 ): T {
   const start = Math.max(0, snapToFrame(clip.start, fps))
-  const duration = Math.max(minClipDuration(fps), snapToFrame(clip.duration, fps))
+  // Snap the end independently so two sides of a cut stay adjacent after reload.
+  const end = Math.max(start + minClipDuration(fps), snapToFrame(clip.start + clip.duration, fps))
+  const duration = Math.max(minClipDuration(fps), end - start)
   const trimIn = Math.max(0, snapToFrame(clip.trimIn, fps))
   const speed = Number.isFinite(clip.speed) ? Math.min(4, Math.max(0.25, clip.speed ?? 1)) : 1
   return {
@@ -42,4 +44,11 @@ export function normalizeClipTimes<T extends { start: number; duration: number; 
     trimIn,
     trimOut: trimIn + duration * speed,
   }
+}
+
+/** Display clip times with enough precision to tell neighbouring frames apart. */
+export function formatClipSeconds(seconds: number, fps: number): string {
+  const snapped = snapToFrame(seconds, fps)
+  const millis = Math.round(snapped * 1000) / 1000
+  return millis.toFixed(3)
 }

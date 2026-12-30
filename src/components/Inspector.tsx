@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react'
 import { formatVolumeLabel, MAX_CLIP_VOLUME, snapVolumeDetent } from '../lib/audioMix'
 import { CLIP_LABELS } from '../lib/labels'
+import { formatClipSeconds } from '../lib/frames'
 import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
 
@@ -182,23 +183,23 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
           </button>
         ) : null}
       </div>
-      {onShowUndoHistory ? (
-        <label className="field" htmlFor="project-fps-sheet">
-          Project frame rate
-          <select
-            id="project-fps-sheet"
-            name="project-fps-sheet"
-            data-testid="project-fps-sheet"
-            value={String(projectFrameRate)}
-            onChange={(event) => setFrameRate(Number(event.target.value))}
-          >
-            {PROJECT_FRAME_RATES.map((rate) => (
-              <option key={rate} value={rate}>{rate} fps</option>
-            ))}
-          </select>
-        </label>
-      ) : null}
       <div className="inspector-body">
+        {onShowUndoHistory ? (
+          <label className="field" htmlFor="project-fps-sheet">
+            Project frame rate
+            <select
+              id="project-fps-sheet"
+              name="project-fps-sheet"
+              data-testid="project-fps-sheet"
+              value={String(projectFrameRate)}
+              onChange={(event) => setFrameRate(Number(event.target.value))}
+            >
+              {PROJECT_FRAME_RATES.map((rate) => (
+                <option key={rate} value={rate}>{rate} fps</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {!clip && marker ? (
           <>
             <div className="selection-head">
@@ -335,8 +336,8 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                     id="clip-start"
                     name="clip-start"
                     min={0}
-                    step={0.01}
-                    value={Number(clip.start.toFixed(2))}
+                    step={1 / projectFrameRate}
+                    value={formatClipSeconds(clip.start, projectFrameRate)}
                     onFocus={startClipSession}
                     onBlur={endClipSession}
                     onChange={(event) => editClip(clip.id, { start: Number(event.target.value) })}
@@ -350,8 +351,8 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                       id="clip-duration"
                       name="clip-duration"
                       min={0.1}
-                      step={0.01}
-                      value={Number(clip.duration.toFixed(2))}
+                      step={1 / projectFrameRate}
+                      value={formatClipSeconds(clip.duration, projectFrameRate)}
                       onFocus={startClipSession}
                       onBlur={endClipSession}
                       onChange={(event) => editClip(clip.id, { duration: Number(event.target.value) })}
@@ -367,8 +368,8 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                     id="trim-in"
                     name="trim-in"
                     min={0}
-                    step={0.01}
-                    value={Number(clip.trimIn.toFixed(2))}
+                    step={1 / projectFrameRate}
+                    value={formatClipSeconds(clip.trimIn, projectFrameRate)}
                     onFocus={startClipSession}
                     onBlur={endClipSession}
                     onChange={(event) => editClip(clip.id, { trimIn: Number(event.target.value) })}
@@ -381,8 +382,8 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                     id="trim-out"
                     name="trim-out"
                     min={0}
-                    step={0.01}
-                    value={Number(clip.trimOut.toFixed(2))}
+                    step={1 / projectFrameRate}
+                    value={formatClipSeconds(clip.trimOut, projectFrameRate)}
                     onFocus={startClipSession}
                     onBlur={endClipSession}
                     onChange={(event) => editClip(clip.id, { trimOut: Number(event.target.value) })}

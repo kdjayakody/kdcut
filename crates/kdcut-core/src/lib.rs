@@ -122,6 +122,24 @@ mod tests {
     }
 
     #[test]
+    fn split_snaps_to_the_project_frame_when_a_rate_is_set() {
+        let state = TimelineState {
+            clips: vec![clip("clip_1", 0.0, 12.0)],
+            tracks: vec![],
+            markers: vec![],
+            playhead: 10.89,
+            frame_rate: Some(30.0),
+            in_point: None,
+            out_point: None,
+        };
+        let (next, _) = crate::ops::split_clip(&state, "clip_1", 10.89, "clip_2").unwrap();
+        let expected = (10.89 * 30.0_f64).round() / 30.0;
+        assert!((next.clips[1].start - expected).abs() < 1e-9);
+        assert!((next.clips[0].duration - expected).abs() < 1e-9);
+        assert!((next.clips[0].start + next.clips[0].duration - next.clips[1].start).abs() < 1e-9);
+    }
+
+    #[test]
     fn duration_is_at_least_one_second() {
         assert_eq!(timeline_duration(&[]), 1.0);
         assert_eq!(timeline_duration(&[clip("clip_1", 0.0, 5.0)]), 5.0);

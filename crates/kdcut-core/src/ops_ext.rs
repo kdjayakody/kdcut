@@ -987,9 +987,10 @@ pub fn paste_attributes(
 }
 
 fn normalize_clip(clip: &mut TimelineClip, fps: f64) {
-    clip.start = snap_to_frame(clip.start, fps).max(0.0);
     let min_dur = MIN_CLIP_DURATION.max(1.0 / fps);
-    clip.duration = snap_to_frame(clip.duration, fps).max(min_dur);
+    let end = snap_to_frame(clip.start + clip.duration, fps);
+    clip.start = snap_to_frame(clip.start, fps).max(0.0);
+    clip.duration = (end - clip.start).max(min_dur);
     clip.trim_in = snap_to_frame(clip.trim_in, fps).max(0.0);
     clip.trim_out = clip.trim_in + clip.duration * crate::ops::clip_speed(clip);
 }

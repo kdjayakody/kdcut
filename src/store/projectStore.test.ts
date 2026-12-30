@@ -454,8 +454,8 @@ it('renders keyboard-accessible clip buttons with timing and selection', async (
   })
   try {
     const html = renderToStaticMarkup(createElement(Timeline))
-    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*aria-label="clip.mp4, video at 0.00 s"/)
-    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*aria-label="clip.mp4, video at 5.00 s"/)
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*aria-label="clip.mp4, video at 0.000 s"/)
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*aria-label="clip.mp4, video at 5.000 s"/)
   } finally {
     Object.assign(initial, original)
   }

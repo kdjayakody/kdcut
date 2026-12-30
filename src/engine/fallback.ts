@@ -173,8 +173,9 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       const clip = next.clips.find((item) => item.id === command.clipId)
       if (!clip) return fail('Clip not found')
       if (clipOnLockedTrack(next, clip.id)) return fail('Track is locked')
-      const offset = command.playhead - clip.start
-      const tolerance = Number.EPSILON * Math.max(1, command.playhead, clip.start + clip.duration) * 2
+      const playhead = next.frameRate === undefined ? command.playhead : snapToFrame(command.playhead, next.frameRate)
+      const offset = playhead - clip.start
+      const tolerance = Number.EPSILON * Math.max(1, playhead, clip.start + clip.duration) * 2
       if (Math.min(offset, clip.duration - offset) + tolerance < MIN_CLIP_DURATION) {
         return fail(`Each side of the split must be at least ${MIN_CLIP_DURATION} s long.`)
       }
@@ -189,7 +190,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       const right: TimelineClip = {
         ...clip,
         id: command.newClipId,
-        start: command.playhead,
+        start: playhead,
         duration: clip.duration - offset,
         trimIn: clip.trimIn + offset * clipSpeed(clip),
         ...(hasFades ? sliceFades(clip, offset, clip.duration) : {}),

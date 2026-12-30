@@ -43,6 +43,10 @@ pub fn split_clip(
         .iter()
         .find(|item| item.id == clip_id)
         .ok_or_else(|| OpError::new("Clip not found"))?;
+    let playhead = match state.frame_rate {
+        Some(fps) if fps > 0.0 => crate::ops_ext::snap_to_frame(playhead, fps),
+        _ => playhead,
+    };
     let offset = playhead - clip.start;
     let tolerance = f64::EPSILON * playhead.max(clip.start + clip.duration).max(1.0) * 2.0;
     if offset.min(clip.duration - offset) + tolerance < MIN_CLIP_DURATION {
