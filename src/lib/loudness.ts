@@ -1,16 +1,43 @@
 /** Simplified ITU-R BS.1770 integrated loudness for offline measurement. */
 
-function kWeight(sample: number, state: { x1: number; x2: number; y1: number; y2: number }, sampleRate: number): number {
-  // High-shelf + high-pass approximation of the K-weighting curve.
-  const shelf = sampleRate >= 44100 ? 0.997 : 0.995
-  const hp = 0.995
-  const high = sample - state.x1 + shelf * state.y1
-  state.x1 = sample
-  state.y1 = high
-  const out = high - state.x2 + hp * state.y2
-  state.x2 = high
-  state.y2 = out
-  return out
+interface Biquad { b0: number; b1: number; b2: number; a1: number; a2: number; x1: number; x2: number; y1: number; y2: number }
+
+function biquad(b0: number, b1: number, b2: number, a1: number, a2: number): Biquad {
+  return { b0, b1, b2, a1, a2, x1: 0, x2: 0, y1: 0, y2: 0 }
+}
+
+function runBiquad(f: Biquad, x: number): number {
+  const y = f.b0 * x + f.b1 * f.x1 + f.b2 * f.x2 - f.a1 * f.y1 - f.a2 * f.y2
+  f.x2 = f.x1
+  f.x1 = x
+  f.y2 = f.y1
+  f.y1 = y
+  return y
+}
+
+// ITU-R BS.1770 K-weighting: a high-shelf pre-filter followed by the RLB high-pass.
+// Coefficients are the 48 kHz values from the standard, recomputed for other sample rates.
+function kWeightingFilters(sampleRate: number): [Biquad, Biquad] {
+  const shelfF0 = 1681.974450955533
+  const shelfG = 3.999843853973347
+  const shelfQ = 0.7071752369554196
+  const k1 = Math.tan((Math.PI * shelfF0) / sampleRate)
+  const vh = 10 ** (shelfG / 20)
+  const vb = vh ** 0.4996667741545416
+  const a0 = 1 + k1 / shelfQ + k1 * k1
+  const shelf = biquad(
+    (vh + (vb * k1) / shelfQ + k1 * k1) / a0,
+    (2 * (k1 * k1 - vh)) / a0,
+    (vh - (vb * k1) / shelfQ + k1 * k1) / a0,
+    (2 * (k1 * k1 - 1)) / a0,
+    (1 - k1 / shelfQ + k1 * k1) / a0,
+  )
+  const hpF0 = 38.13547087602444
+  const hpQ = 0.5003270373238773
+  const k2 = Math.tan((Math.PI * hpF0) / sampleRate)
+  const d = 1 + k2 / hpQ + k2 * k2
+  const high = biquad(1, -2, 1, (2 * (k2 * k2 - 1)) / d, (1 - k2 / hpQ + k2 * k2) / d)
+  return [shelf, high]
 }
 
 export function measureLufs(channels: Float32Array[], sampleRate: number): number {
@@ -18,10 +45,10 @@ export function measureLufs(channels: Float32Array[], sampleRate: number): numbe
   const length = channels[0].length
   const block = Math.max(1, Math.round(sampleRate * 0.4))
   const hop = Math.max(1, Math.round(sampleRate * 0.1))
-  const states = channels.map(() => ({ x1: 0, x2: 0, y1: 0, y2: 0 }))
-  const weighted = channels.map((channel, index) => {
+  const weighted = channels.map((channel) => {
+    const [shelf, high] = kWeightingFilters(sampleRate)
     const out = new Float32Array(channel.length)
-    for (let i = 0; i < channel.length; i += 1) out[i] = kWeight(channel[i] ?? 0, states[index], sampleRate)
+    for (let i = 0; i < channel.length; i += 1) out[i] = runBiquad(high, runBiquad(shelf, channel[i] ?? 0))
     return out
   })
 
