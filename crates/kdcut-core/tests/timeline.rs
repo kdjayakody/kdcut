@@ -34,6 +34,8 @@ fn video_clip() -> TimelineClip {
         reversed: None,
         speed: None,
         preserve_pitch: None,
+        eq: None,
+        compressor: None,
         mute_embedded_audio: None,
         link_group_id: None,
     }
@@ -121,6 +123,8 @@ fn insert_splits_a_spanning_clip_and_pushes_the_right_half() {
             solo: None,
             locked: None,
             hidden: None,
+            eq: None,
+            compressor: None,
         }],
         markers: vec![],
         playhead: 2.0,

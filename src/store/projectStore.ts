@@ -251,6 +251,7 @@ interface EditorState {
   toggleTrackSolo: (id: string, exclusive?: boolean) => void
   toggleTrackLock: (id: string) => void
   toggleTrackHide: (id: string) => void
+  setTrackEffects: (id: string, patch: Pick<Track, 'eq' | 'compressor'>) => void
   addTrack: (kind: Track['kind']) => void
   removeTrack: (id: string) => void
   reorderTracks: (trackIds: string[]) => void
@@ -936,6 +937,19 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set((state) => ({
       tracks: updated.timeline.tracks,
       past: appendHistory(state.past, editorSnapshot(state, track.locked ? 'Unlock track' : 'Lock track')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  setTrackEffects: (id, patch) => {
+    const updated = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'UpdateTrack', trackId: id, patch,
+    })
+    if (!updated.ok) return
+    set((state) => ({
+      tracks: updated.timeline.tracks,
+      past: appendHistory(state.past, editorSnapshot(state, 'Track effects')),
       future: [],
     }))
     get().persist()

@@ -193,6 +193,8 @@ pub struct ClipPatch {
     pub reversed: Option<bool>,
     pub speed: Option<f64>,
     pub preserve_pitch: Option<bool>,
+    pub eq: Option<serde_json::Value>,
+    pub compressor: Option<serde_json::Value>,
     pub mute_embedded_audio: Option<bool>,
     pub link_group_id: Option<Option<String>>,
     pub text: Option<String>,
@@ -314,6 +316,12 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(preserve_pitch) = patch.preserve_pitch {
         clip.preserve_pitch = Some(preserve_pitch);
+    }
+    if let Some(eq) = &patch.eq {
+        clip.eq = Some(eq.clone());
+    }
+    if let Some(compressor) = &patch.compressor {
+        clip.compressor = Some(compressor.clone());
     }
     if let Some(speed) = patch.speed {
         let next_speed = if speed.is_finite() {

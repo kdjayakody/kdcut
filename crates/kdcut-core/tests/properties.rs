@@ -44,6 +44,8 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         reversed: None,
         speed: None,
         preserve_pitch: None,
+        eq: None,
+        compressor: None,
         mute_embedded_audio: None,
         link_group_id: None,
     }

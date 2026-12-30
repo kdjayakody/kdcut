@@ -159,6 +159,12 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("preservePitch").and_then(Value::as_bool) {
         patch.preserve_pitch = Some(v);
     }
+    if let Some(eq) = value.get("eq") {
+        patch.eq = Some(eq.clone());
+    }
+    if let Some(compressor) = value.get("compressor") {
+        patch.compressor = Some(compressor.clone());
+    }
     if let Some(v) = value.get("muteEmbeddedAudio").and_then(Value::as_bool) {
         patch.mute_embedded_audio = Some(v);
     }

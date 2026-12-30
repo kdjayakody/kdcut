@@ -1,6 +1,8 @@
 import { clipIsAudible } from './audioMix'
+import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR } from './audioEffects'
 import { clipSpeed } from './clipSpeed'
 import { loadMediaBlob } from './idb'
+import { reverseAudioBuffer } from './reverseAudio'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
 const SAMPLE_RATE = 48000
@@ -16,17 +18,6 @@ async function decodeAsset(asset: MediaAsset, ctx: BaseAudioContext): Promise<Au
   }
 }
 
-function fadeGain(clip: TimelineClip, localTime: number): number {
-  const fadeIn = clip.fadeIn ?? 0
-  const fadeOut = clip.fadeOut ?? 0
-  let gain = 1
-  if (fadeIn > 0 && localTime < fadeIn) gain *= localTime / fadeIn
-  if (fadeOut > 0 && localTime > clip.duration - fadeOut) {
-    gain *= Math.max(0, (clip.duration - localTime) / fadeOut)
-  }
-  return gain
-}
-
 export async function mixTimelineAudio(options: {
   clips: TimelineClip[]
   assets: MediaAsset[]
@@ -40,11 +31,17 @@ export async function mixTimelineAudio(options: {
   const duration = Math.max(0.1, options.duration)
   const frames = Math.max(1, Math.round(duration * SAMPLE_RATE))
   const offline = new OfflineAudioContext(2, frames, SAMPLE_RATE)
-  const output = offline.createBuffer(2, frames, SAMPLE_RATE)
-  const left = output.getChannelData(0)
-  const right = output.getChannelData(1)
   const assets = new Map(options.assets.map((asset) => [asset.id, asset]))
   const decoded = new Map<string, AudioBuffer | null>()
+  const trackBuses = new Map<string, AudioNode>()
+
+  for (const track of options.tracks) {
+    const input = offline.createGain()
+    const eqed = connectEq(offline, input, clampEq(track.eq))
+    const compressed = connectCompressor(offline, eqed, track.compressor ?? DEFAULT_COMPRESSOR)
+    compressed.connect(offline.destination)
+    trackBuses.set(track.id, input)
+  }
 
   for (const clip of options.clips) {
     if (!clip.assetId) continue
@@ -62,29 +59,27 @@ export async function mixTimelineAudio(options: {
     const mixEnd = Math.min(startTime + duration, clipEnd)
     if (mixEnd <= mixStart) continue
 
-    const srcL = buffer.getChannelData(0)
-    const srcR = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : srcL
+    const source = offline.createBufferSource()
+    source.buffer = clip.reversed ? reverseAudioBuffer(offline, buffer) : buffer
+    source.playbackRate.value = clipSpeed(clip)
+    const eqed = connectEq(offline, source, clampEq(clip.eq))
+    const compressed = connectCompressor(offline, eqed, clip.compressor ?? DEFAULT_COMPRESSOR)
+    const gain = offline.createGain()
     const volume = options.muted ? 0 : options.volume * clip.volume
+    gain.gain.value = volume
+    compressed.connect(gain)
+    gain.connect(trackBuses.get(clip.trackId) ?? offline.destination)
 
-    for (let t = mixStart; t < mixEnd; t += 1 / SAMPLE_RATE) {
-      const local = t - clip.start
-      const speed = clipSpeed(clip)
-      const sourceTime = clip.reversed ? clip.trimOut - local * speed : clip.trimIn + local * speed
-      const srcIndex = Math.floor(sourceTime * buffer.sampleRate)
-      if (srcIndex < 0 || srcIndex >= buffer.length) continue
-      const destIndex = Math.floor((t - startTime) * SAMPLE_RATE)
-      if (destIndex < 0 || destIndex >= frames) continue
-      const gain = volume * fadeGain(clip, local)
-      left[destIndex] += (srcL[srcIndex] ?? 0) * gain
-      right[destIndex] += (srcR[srcIndex] ?? 0) * gain
-    }
+    const localStart = mixStart - clip.start
+    const playDuration = mixEnd - mixStart
+    const speed = clipSpeed(clip)
+    const offset = clip.reversed
+      ? Math.max(0, buffer.duration - (clip.trimOut - localStart * speed))
+      : clip.trimIn + localStart * speed
+    source.start(mixStart - startTime, Math.max(0, offset), playDuration * speed)
   }
 
-  for (let i = 0; i < frames; i += 1) {
-    left[i] = Math.max(-1, Math.min(1, left[i]))
-    right[i] = Math.max(-1, Math.min(1, right[i]))
-  }
-  return output
+  return offline.startRendering()
 }
 
 export function pickAudioRecorderMimeType(): string {

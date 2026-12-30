@@ -1,4 +1,5 @@
 import { clipIsAudible, connectChannelMode, createLimiter, type ChannelMode } from '../lib/audioMix'
+import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR, effectKey } from '../lib/audioEffects'
 import { emptyMeter, meterFromChannels, type MeterReading } from '../lib/meters'
 import { drawDemoFrame } from '../lib/demo'
 import { effectiveOpacity } from '../lib/fade'
@@ -13,6 +14,7 @@ interface ClipAudioGraph {
   gain: GainNode
   mode: ChannelMode
   mapped: AudioNode
+  effects: string
 }
 
 interface ReverseVoice {
@@ -62,6 +64,8 @@ export class MediaRuntime {
   private lastFrames = new Map<string, HTMLCanvasElement>()
   private audioCtx: AudioContext | null = null
   private graphs = new Map<string, ClipAudioGraph>()
+  private trackNodes = new Map<string, AudioNode>()
+  private trackEffectKeys = new Map<string, string>()
   private master: GainNode | null = null
   private limiter: DynamicsCompressorNode | null = null
   private streamDest: MediaStreamAudioDestinationNode | null = null
@@ -159,12 +163,28 @@ export class MediaRuntime {
     return this.audioCtx
   }
 
+  private ensureTrackGraphs(tracks: Track[]): void {
+    const ctx = this.ensureAudio()
+    if (!ctx || !this.master) return
+    for (const track of tracks) {
+      const key = effectKey(track.eq, track.compressor)
+      if (this.trackNodes.has(track.id) && this.trackEffectKeys.get(track.id) === key) continue
+      const input = ctx.createGain()
+      const eqed = connectEq(ctx, input, clampEq(track.eq))
+      const compressed = connectCompressor(ctx, eqed, track.compressor ?? DEFAULT_COMPRESSOR)
+      compressed.connect(this.master)
+      this.trackNodes.set(track.id, input)
+      this.trackEffectKeys.set(track.id, key)
+    }
+  }
+
   private graphFor(clip: TimelineClip, element: HTMLMediaElement): ClipAudioGraph | null {
     const ctx = this.ensureAudio()
     if (!ctx || !this.master) return null
     const mode = clip.channels ?? 'stereo'
     const existing = this.graphs.get(clip.id)
-    if (existing && existing.mode === mode) return existing
+    const effects = effectKey(clip.eq, clip.compressor)
+    if (existing && existing.mode === mode && existing.effects === effects) return existing
     if (existing) {
       try { existing.mapped.disconnect() } catch { /* already disconnected */ }
       try { existing.gain.disconnect() } catch { /* already disconnected */ }
@@ -172,10 +192,13 @@ export class MediaRuntime {
     try {
       const source = existing?.source ?? ctx.createMediaElementSource(element)
       const mapped = connectChannelMode(ctx, source, mode)
+      const eqed = connectEq(ctx, mapped, clampEq(clip.eq))
+      const compressed = connectCompressor(ctx, eqed, clip.compressor ?? DEFAULT_COMPRESSOR)
       const gain = ctx.createGain()
-      mapped.connect(gain)
-      gain.connect(this.master)
-      const graph = { source, gain, mode, mapped }
+      compressed.connect(gain)
+      const track = this.trackNodes.get(clip.trackId)
+      gain.connect(track ?? this.master)
+      const graph = { source, gain, mode, mapped, effects }
       this.graphs.set(clip.id, graph)
       element.volume = 1
       return graph
@@ -319,6 +342,7 @@ export class MediaRuntime {
     tracks: Track[] = [],
   ): void {
     const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
+    this.ensureTrackGraphs(tracks)
     this.pruneRemoved(clips, assets)
 
     const activeMedia = new Set<string>()
@@ -629,6 +653,8 @@ export class MediaRuntime {
     this.images.clear()
     this.lastFrames.clear()
     this.graphs.clear()
+    this.trackNodes.clear()
+    this.trackEffectKeys.clear()
     this.stopAllReverseVoices()
     this.decoded.clear()
     this.reversed.clear()

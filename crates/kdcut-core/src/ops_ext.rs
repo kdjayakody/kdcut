@@ -172,6 +172,12 @@ pub fn update_track(
                 track.name = trimmed.to_string();
             }
         }
+        if let Some(eq) = patch.get("eq") {
+            track.eq = Some(eq.clone());
+        }
+        if let Some(compressor) = patch.get("compressor") {
+            track.compressor = Some(compressor.clone());
+        }
     }
     Ok(next)
 }
