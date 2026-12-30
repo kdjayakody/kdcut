@@ -128,6 +128,12 @@ const KNOWN_CLIP_KEYS: &[&str] = &[
     "voice",
     "audioDenoise",
     "normalizeGain",
+    "enhanceScale",
+    "slowMoMode",
+    "stabilize",
+    "stabilizeCache",
+    "multicamGroupId",
+    "multicamAngle",
 ];
 
 fn merge_extra_fields(state: &mut crate::model::TimelineState, clip_id: &str, patch: &Value) {
