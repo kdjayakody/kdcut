@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { exportAudioOnly, type AudioExportFormat } from '../lib/exportAudioOnly'
+import { exportAnimatedGif, exportAnimatedWebp } from '../lib/exportAnimation'
 import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { defaultExportFileName, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
@@ -168,6 +169,44 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
       setStatusMessage(`Exported ${result.filename}`)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Audio export failed'
+      setStatusMessage(message)
+    } finally {
+      setBusyLabel(null)
+      setExportProgress(null)
+    }
+  }
+
+  const onExportAnimation = async (kind: 'gif' | 'webp') => {
+    setExportMenuOpen(false)
+    if (clips.length === 0) {
+      setStatusMessage('Add clips to the timeline before exporting an animation.')
+      return
+    }
+    setPlaying(false)
+    setBusyLabel(kind === 'gif' ? 'Exporting GIF…' : 'Exporting WebP…')
+    setExportProgress(0)
+    try {
+      const rangeStart = inPoint ?? 0
+      const rangeEnd = outPoint ?? duration()
+      const options = {
+        clips,
+        assets,
+        tracks,
+        width,
+        height,
+        startTime: rangeStart,
+        duration: Math.max(0.1, rangeEnd - rangeStart),
+        frameRate: Math.min(frameRate, 15),
+        volume,
+        muted,
+        fileName: defaultExportFileName(projectName),
+        onProgress: setExportProgress,
+      }
+      const result = kind === 'gif' ? await exportAnimatedGif(options) : await exportAnimatedWebp(options)
+      downloadBlob(result.blob, result.filename)
+      setStatusMessage(`Exported ${result.filename}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Animation export failed'
       setStatusMessage(message)
     } finally {
       setBusyLabel(null)
@@ -360,6 +399,30 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
                 <span className="export-menu-title">Export compressed audio</span>
                 <span className="export-menu-hint">
                   Opus, M4A or MP3 when this browser can encode it. Otherwise WAV.
+                </span>
+              </button>
+              <button
+                type="button"
+                className="export-menu-item"
+                role="menuitem"
+                data-testid="export-gif-option"
+                onClick={() => void onExportAnimation('gif')}
+              >
+                <span className="export-menu-title">Animated GIF</span>
+                <span className="export-menu-hint">
+                  Local looping GIF of the marked range, up to 15 fps.
+                </span>
+              </button>
+              <button
+                type="button"
+                className="export-menu-item"
+                role="menuitem"
+                data-testid="export-webp-option"
+                onClick={() => void onExportAnimation('webp')}
+              >
+                <span className="export-menu-title">Animated WebP</span>
+                <span className="export-menu-hint">
+                  Smaller animation when this browser can encode WebP frames.
                 </span>
               </button>
               <button
