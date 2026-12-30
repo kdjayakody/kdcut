@@ -1,6 +1,7 @@
 import { clipIsAudible } from './audioMix'
 import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR } from './audioEffects'
-import { clipSpeed } from './clipSpeed'
+import { clipPreservePitch, clipSpeed } from './clipSpeed'
+import { timeStretchBuffer } from './timeStretch'
 import { loadMediaBlob } from './idb'
 import { reverseAudioBuffer } from './reverseAudio'
 import type { MediaAsset, TimelineClip, Track } from '../types'
@@ -59,9 +60,14 @@ export async function mixTimelineAudio(options: {
     const mixEnd = Math.min(startTime + duration, clipEnd)
     if (mixEnd <= mixStart) continue
 
+    const speed = clipSpeed(clip)
+    const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4
+    let sourceBuffer = clip.reversed ? reverseAudioBuffer(offline, buffer) : buffer
+    if (keepPitch) sourceBuffer = timeStretchBuffer(offline, sourceBuffer, speed)
     const source = offline.createBufferSource()
-    source.buffer = clip.reversed ? reverseAudioBuffer(offline, buffer) : buffer
-    source.playbackRate.value = clipSpeed(clip)
+    source.buffer = sourceBuffer
+    // A stretched buffer already runs at the clip speed, so play it back at rate 1 to keep the pitch.
+    source.playbackRate.value = keepPitch ? 1 : speed
     const eqed = connectEq(offline, source, clampEq(clip.eq))
     const compressed = connectCompressor(offline, eqed, clip.compressor ?? DEFAULT_COMPRESSOR)
     const gain = offline.createGain()
@@ -72,11 +78,12 @@ export async function mixTimelineAudio(options: {
 
     const localStart = mixStart - clip.start
     const playDuration = mixEnd - mixStart
-    const speed = clipSpeed(clip)
     const offset = clip.reversed
       ? Math.max(0, buffer.duration - (clip.trimOut - localStart * speed))
       : clip.trimIn + localStart * speed
-    source.start(mixStart - startTime, Math.max(0, offset), playDuration * speed)
+    const sourceOffset = keepPitch ? offset / speed : offset
+    const sourceDuration = keepPitch ? playDuration : playDuration * speed
+    source.start(mixStart - startTime, Math.max(0, sourceOffset), sourceDuration)
   }
 
   return offline.startRendering()

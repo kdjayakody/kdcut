@@ -6,6 +6,7 @@ import { effectiveOpacity } from '../lib/fade'
 import { loadMediaBlob } from '../lib/idb'
 import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../lib/reverseAudio'
 import { clipPreservePitch, clipSpeed } from '../lib/clipSpeed'
+import { timeStretchBuffer } from '../lib/timeStretch'
 import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from '../lib/transform'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
@@ -74,6 +75,7 @@ export class MediaRuntime {
   private meterSplit: ChannelSplitterNode | null = null
   private decoded = new Map<string, AudioBuffer>()
   private reversed = new Map<string, AudioBuffer>()
+  private stretchedReverse = new Map<string, AudioBuffer>()
   private decodeJobs = new Map<string, Promise<AudioBuffer | null>>()
   private reverseVoices = new Map<string, ReverseVoice>()
 
@@ -273,12 +275,24 @@ export class MediaRuntime {
       this.stopReverseVoice(clip.id)
       return
     }
-    const reversed = this.reversedBuffer(asset.id, buffer)
+    let reversed = this.reversedBuffer(asset.id, buffer)
     if (!reversed) {
       this.stopReverseVoice(clip.id)
       return
     }
-    const offset = reversedBufferOffset(reversed.duration, sourceTime)
+    const speed = clipSpeed(clip)
+    // Buffer sources change pitch with playbackRate, so stretch the reversed audio instead when pitch should stay natural.
+    const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4
+    if (keepPitch) {
+      const key = reverseCacheKey(asset.id, reversed.sampleRate) + ':' + speed
+      let stretched = this.stretchedReverse.get(key)
+      if (!stretched) {
+        stretched = timeStretchBuffer(this.audioCtx, reversed, speed)
+        this.stretchedReverse.set(key, stretched)
+      }
+      reversed = stretched
+    }
+    const offset = reversedBufferOffset(reversed.duration, keepPitch ? sourceTime / speed : sourceTime)
     const existing = this.reverseVoices.get(clip.id)
     if (existing) {
       const elapsed = this.audioCtx.currentTime - existing.startedAt
@@ -288,7 +302,7 @@ export class MediaRuntime {
     try {
       const source = this.audioCtx.createBufferSource()
       source.buffer = reversed
-      source.playbackRate.value = clipSpeed(clip)
+      source.playbackRate.value = keepPitch ? 1 : speed
       source.connect(graph.gain)
       source.start(0, Math.min(offset, Math.max(0, reversed.duration - 0.001)))
       this.reverseVoices.set(clip.id, {
@@ -658,6 +672,7 @@ export class MediaRuntime {
     this.stopAllReverseVoices()
     this.decoded.clear()
     this.reversed.clear()
+    this.stretchedReverse.clear()
     this.decodeJobs.clear()
     this.streamDest = null
     this.analyserL = null
