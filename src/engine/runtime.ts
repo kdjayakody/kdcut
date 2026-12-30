@@ -106,13 +106,19 @@ export class MediaRuntime {
   private ensureAudio(): AudioContext | null {
     if (typeof AudioContext === 'undefined') return null
     if (!this.audioCtx) {
+      // Creating or resuming a context before the user interacts logs an autoplay warning.
+      const activation = typeof navigator !== 'undefined' ? navigator.userActivation : undefined
+      if (activation && !activation.hasBeenActive) return null
       this.audioCtx = new AudioContext()
       this.master = this.audioCtx.createGain()
       this.limiter = createLimiter(this.audioCtx)
       this.master.connect(this.limiter)
       this.limiter.connect(this.audioCtx.destination)
     }
-    if (this.audioCtx.state === 'suspended') void this.audioCtx.resume().catch(() => undefined)
+    const activation = typeof navigator !== 'undefined' ? navigator.userActivation : undefined
+    if (this.audioCtx.state === 'suspended' && (!activation || activation.hasBeenActive)) {
+      void this.audioCtx.resume().catch(() => undefined)
+    }
     return this.audioCtx
   }
 
