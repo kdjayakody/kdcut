@@ -4,6 +4,7 @@ import { resolvedClip } from './keyframes'
 import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from './transform'
 import { activeTransitionAt } from './transitions'
 import { applyDenoiseToCanvas, clipDenoise, denoiseActive } from './videoDenoise'
+import { prepareClipFrame, stabilizeDrawOffset, type NeighborFrames } from './clipVisualFx'
 import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
 export type DrawContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -12,6 +13,8 @@ export type FrameSource = CanvasImageSource & { displayWidth?: number; displayHe
 export interface ComposeOptions {
   transitions?: TimelineTransition[]
   transparent?: boolean
+  neighbors?: Map<string, NeighborFrames>
+  playheadHint?: number
 }
 
 function sourceSize(source: FrameSource): { width: number; height: number } {
@@ -26,6 +29,7 @@ function drawTransformed(
   clip: TimelineClip,
   width: number,
   height: number,
+  playhead: number,
 ): void {
   const size = sourceSize(source)
   if (size.width <= 0 || size.height <= 0) return
@@ -39,10 +43,11 @@ function drawTransformed(
   const rotation = (clipRotation(clip) * Math.PI) / 180
   const cx = (clip.x ?? 0.5) * width
   const cy = (clip.y ?? 0.5) * height
+  const stabilize = stabilizeDrawOffset(clip, playhead, width, height)
   ctx.save()
-  ctx.translate(cx, cy)
+  ctx.translate(cx + stabilize.dx, cy + stabilize.dy)
   ctx.rotate(rotation)
-  ctx.scale(scale, scale)
+  ctx.scale(scale * stabilize.scale, scale * stabilize.scale)
   ctx.drawImage(source, sx, sy, sw, sh, rect.x - width / 2, rect.y - height / 2, rect.w, rect.h)
   ctx.restore()
 }
@@ -62,6 +67,7 @@ function drawClipContent(
   height: number,
   frames: Map<string, FrameSource>,
   images: Map<string, FrameSource>,
+  neighbors?: Map<string, NeighborFrames>,
 ): void {
   if (clip.kind === 'generated') {
     drawDemoFrame(ctx, sourceTimeForClip(clip, Math.min(Math.max(playhead, clip.start), clip.start + clip.duration - 1e-4)), width, height)
@@ -71,7 +77,7 @@ function drawClipContent(
   if (!asset) return
   if (clip.kind === 'video') {
     const frame = frames.get(clip.id)
-    if (frame) drawTransformed(ctx, frame, clip, width, height)
+    if (frame) drawTransformed(ctx, prepareClipFrame(clip, frame, neighbors?.get(clip.id)), clip, width, height, playhead)
     else {
       ctx.fillStyle = '#111827'
       ctx.fillRect(0, 0, width, height)
@@ -79,7 +85,7 @@ function drawClipContent(
   }
   if (clip.kind === 'image') {
     const image = images.get(asset.id)
-    if (image) drawTransformed(ctx, image, clip, width, height)
+    if (image) drawTransformed(ctx, prepareClipFrame(clip, image), clip, width, height, playhead)
   }
 }
 
@@ -127,41 +133,41 @@ export function composeTimelineFrame(
       if (hit.transition.type === 'dip') {
         if (t < 0.5) {
           ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4)) * (1 - t * 2)
-          drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+          drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images, options.neighbors)
           applyClipDenoise(ctx, left, width, height)
         } else {
           ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start)) * ((t - 0.5) * 2)
-          drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+          drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images, options.neighbors)
           applyClipDenoise(ctx, right, width, height)
         }
       } else if (hit.transition.type === 'wipe') {
         ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4))
-        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images, options.neighbors)
         ctx.save()
         ctx.beginPath()
         ctx.rect(0, 0, width * t, height)
         ctx.clip()
         ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start))
-        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images, options.neighbors)
         ctx.restore()
         applyClipDenoise(ctx, t > 0.5 ? right : left, width, height)
       } else if (hit.transition.type === 'slide') {
         ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4))
         ctx.save()
         ctx.translate(-width * t, 0)
-        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images, options.neighbors)
         ctx.restore()
         ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start))
         ctx.save()
         ctx.translate(width * (1 - t), 0)
-        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images, options.neighbors)
         ctx.restore()
         applyClipDenoise(ctx, t > 0.5 ? right : left, width, height)
       } else {
         ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4)) * (1 - t)
-        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images, options.neighbors)
         ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start)) * t
-        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images, options.neighbors)
         applyClipDenoise(ctx, t > 0.5 ? right : left, width, height)
       }
       ctx.restore()
@@ -174,7 +180,7 @@ export function composeTimelineFrame(
     const clip = resolvedClip(raw, playhead)
     ctx.save()
     ctx.globalAlpha = effectiveOpacity(clip, playhead)
-    drawClipContent(ctx, clip, assetMap, playhead, width, height, frames, images)
+    drawClipContent(ctx, clip, assetMap, playhead, width, height, frames, images, options.neighbors)
     applyClipDenoise(ctx, clip, width, height)
     ctx.restore()
     drawn.add(raw.id)

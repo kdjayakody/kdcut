@@ -12,6 +12,7 @@ import { VOICE_PRESET_SETTINGS, VOICE_PRESETS, clampVoice } from '../lib/audioDs
 import { measureClipLoudness } from '../lib/mixTimelineAudio'
 import { PROJECT_FRAME_RATES, type ClipKind } from '../types'
 import { Icon, type IconName } from './Icon'
+import { DeviceTools } from './DeviceTools'
 import { MediaInfo } from './MediaInfo'
 import { Range } from './Range'
 
@@ -779,6 +780,7 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                 </div>
               </section>
             ) : null}
+            <DeviceTools clip={clip} />
             <ClipTools clip={clip} />
             <section className="group">
               <div className="field">

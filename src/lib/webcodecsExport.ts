@@ -1,5 +1,6 @@
 import { mixTimelineAudio } from './mixTimelineAudio'
 import { composeTimelineFrame, type FrameSource } from './composeFrame'
+import { collectNeighborFrames } from './neighborFrames'
 import { DecodeScheduler } from './decodeScheduler'
 import { canUseWebCodecsExport, listExportFormats, type ExportContainer } from './codecSupport'
 import { muxMp4, type Mp4AudioSample, type Mp4VideoSample } from './mux/mp4Muxer'
@@ -179,6 +180,7 @@ export async function exportTimelineWebCodecs(
       throwIfAborted(options.signal)
       const time = options.startTime + index / frameRate
       const frames = await scheduler.prepareTimeline(options.clips, options.assets, time)
+      const neighbors = await collectNeighborFrames(scheduler, options.clips, options.assets, time, frameRate)
       composeTimelineFrame(
         ctx,
         options.clips,
@@ -189,7 +191,7 @@ export async function exportTimelineWebCodecs(
         options.tracks,
         frames,
         images,
-        { transitions: options.transitions, transparent: options.transparent },
+        { transitions: options.transitions, transparent: options.transparent, neighbors },
       )
       const timestamp = Math.round((index / frameRate) * 1_000_000)
       const frame = new VideoFrame(canvas as CanvasImageSource, { timestamp, duration: Math.round(1_000_000 / frameRate) })

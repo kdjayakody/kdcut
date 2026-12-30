@@ -16,6 +16,7 @@ import { listRecoveryEntries, markSessionActive, markSessionClean, wasUncleanShu
 import { useLayoutMode } from './lib/useLayoutMode'
 import { loadEngineCore } from './engine/core'
 import { probeCodecSupport } from './lib/codecSupport'
+import { restoreDeviceCaches, switchMulticamAngle } from './lib/deviceActions'
 import { useProjectStore } from './store/projectStore'
 
 export default function App() {
@@ -57,6 +58,7 @@ export default function App() {
 
   useEffect(() => {
     void hydrate().then(async () => {
+      await restoreDeviceCaches()
       if (wasUncleanShutdown()) {
         const entries = await listRecoveryEntries()
         if (entries[0]) setRecoveryOffer(entries[0])
@@ -156,6 +158,11 @@ export default function App() {
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
+      if (/^[1-9]$/.test(event.key) && useProjectStore.getState().clips.some((clip) => clip.multicamGroupId)) {
+        event.preventDefault()
+        switchMulticamAngle(Number(event.key))
+        return
+      }
       if (event.key.toLowerCase() === 'b') {
         event.preventDefault()
         const tool = useProjectStore.getState().tool

@@ -657,7 +657,7 @@ export class MediaRuntime {
       tracks,
       frames,
       images,
-      { transitions: options.transitions ?? this.transitions, transparent: options.transparent ?? this.composeOptions.transparent },
+      { transitions: options.transitions ?? this.transitions, transparent: options.transparent ?? this.composeOptions.transparent, neighbors: options.neighbors },
     )
   }
 

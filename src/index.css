@@ -437,6 +437,13 @@ input[type="range"]::-moz-range-thumb {
   overflow: auto;
 }
 
+.multicam-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .asset-list .hint {
   padding: 0 8px;
 }

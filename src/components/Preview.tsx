@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { mediaRuntime } from '../engine/runtime'
 import { previewScheduler } from '../lib/decodeScheduler'
+import { collectNeighborFrames } from '../lib/neighborFrames'
+import { switchMulticamAngle } from '../lib/deviceActions'
 import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
@@ -100,10 +102,11 @@ export function Preview() {
     mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks, transitions)
     mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks, undefined, { transitions })
     previewScheduler.cancelStale()
-    void previewScheduler.prepareTimeline(clips, assets, playhead).then((frames) => {
+    void previewScheduler.prepareTimeline(clips, assets, playhead).then(async (frames) => {
       const latest = useProjectStore.getState()
       if (latest.playing) return
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions })
+      const neighbors = await collectNeighborFrames(previewScheduler, latest.clips, latest.assets, latest.playhead, latest.frameRate)
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions, neighbors })
     }).catch(() => undefined)
     previewScheduler.prefetch(clips, assets, playhead, frameRate)
 
@@ -120,8 +123,9 @@ export function Preview() {
         undefined,
         { transitions: latest.transitions },
       )
-      void previewScheduler.prepareTimeline(latest.clips, latest.assets, latest.playhead).then((frames) => {
+      void previewScheduler.prepareTimeline(latest.clips, latest.assets, latest.playhead).then(async (frames) => {
         if (useProjectStore.getState().playing) return
+        const neighbors = await collectNeighborFrames(previewScheduler, latest.clips, latest.assets, latest.playhead, latest.frameRate)
         mediaRuntime.draw(
           ctx,
           latest.clips,
@@ -131,7 +135,7 @@ export function Preview() {
           latest.height,
           latest.tracks,
           frames,
-          { transitions: latest.transitions },
+          { transitions: latest.transitions, neighbors },
         )
       }).catch(() => undefined)
     }
@@ -233,6 +237,23 @@ export function Preview() {
         </div>
         {clips.length === 0 ? <EmptyState /> : null}
         {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
+        {clips.some((clip) => clip.multicamGroupId) ? (
+          <div className="multicam-grid" data-testid="multicam-grid">
+            {[...new Set(clips.filter((clip) => clip.multicamGroupId).map((clip) => clip.multicamAngle ?? 1))]
+              .sort((a, b) => a - b)
+              .map((angle) => (
+                <button
+                  key={angle}
+                  type="button"
+                  className="btn"
+                  data-testid={`multicam-angle-${angle}`}
+                  onClick={() => switchMulticamAngle(angle)}
+                >
+                  Angle {angle}
+                </button>
+              ))}
+          </div>
+        ) : null}
       </div>
       <div className="preview-tools">
         <button type="button" className="btn btn-quiet" data-testid="toggle-scopes" aria-pressed={showScopes} onClick={() => setShowScopes((value) => !value)}>
