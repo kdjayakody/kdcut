@@ -5,6 +5,17 @@ import { collectNeighborFrames } from '../lib/neighborFrames'
 import { switchMulticamAngle } from '../lib/deviceActions'
 import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
+import {
+  loadPreviewQuality,
+  nextAutoScale,
+  PREVIEW_QUALITIES,
+  previewCanvasSize,
+  previewScaleFor,
+  savePreviewQuality,
+  type PreviewQuality,
+} from '../lib/previewQuality'
+import { loadProxyEnabled, saveProxyEnabled } from '../lib/proxyMedia'
+import { clearRenderCache, planRenderSegments, writeRenderSegment } from '../lib/renderCache'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
 import { AudioMeter } from './AudioMeter'
@@ -80,6 +91,10 @@ export function Preview() {
   const duration = useProjectStore((state) => state.duration)
   const transitions = useProjectStore((state) => state.transitions)
   const [showScopes, setShowScopes] = useState(false)
+  const [previewQuality, setPreviewQuality] = useState<PreviewQuality>(() => loadPreviewQuality())
+  const [autoScale, setAutoScale] = useState(1)
+  const [proxyEnabled, setProxyEnabled] = useState(() => loadProxyEnabled())
+  const previewSize = previewCanvasSize(width, height, previewScaleFor(previewQuality, autoScale))
   const frameRate = useProjectStore((state) => state.frameRate)
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
@@ -100,13 +115,17 @@ export function Preview() {
     if (!ctx) return
 
     mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks, transitions)
-    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks, undefined, { transitions })
+    if (canvas.width !== previewSize.width || canvas.height !== previewSize.height) {
+      canvas.width = previewSize.width
+      canvas.height = previewSize.height
+    }
+    mediaRuntime.draw(ctx, clips, assets, playhead, previewSize.width, previewSize.height, tracks, undefined, { transitions })
     previewScheduler.cancelStale()
     void previewScheduler.prepareTimeline(clips, assets, playhead).then(async (frames) => {
       const latest = useProjectStore.getState()
       if (latest.playing) return
       const neighbors = await collectNeighborFrames(previewScheduler, latest.clips, latest.assets, latest.playhead, latest.frameRate)
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions, neighbors })
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, previewSize.width, previewSize.height, latest.tracks, frames, { transitions: latest.transitions, neighbors })
     }).catch(() => undefined)
     previewScheduler.prefetch(clips, assets, playhead, frameRate)
 
@@ -117,8 +136,8 @@ export function Preview() {
         latest.clips,
         latest.assets,
         latest.playhead,
-        latest.width,
-        latest.height,
+        previewSize.width,
+        previewSize.height,
         latest.tracks,
         undefined,
         { transitions: latest.transitions },
@@ -131,8 +150,8 @@ export function Preview() {
           latest.clips,
           latest.assets,
           latest.playhead,
-          latest.width,
-          latest.height,
+          previewSize.width,
+          previewSize.height,
           latest.tracks,
           frames,
           { transitions: latest.transitions, neighbors },
@@ -160,7 +179,7 @@ export function Preview() {
         image.removeEventListener('load', redraw)
       }
     }
-  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate, transitions])
+  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate, transitions, previewSize.width, previewSize.height, previewQuality])
 
   useEffect(() => {
     if (!playing) return
@@ -208,7 +227,11 @@ export function Preview() {
         latest.tracks,
         latest.transitions,
       )
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, undefined, { transitions: latest.transitions })
+      const started = performance.now()
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, previewSize.width, previewSize.height, latest.tracks, undefined, { transitions: latest.transitions })
+      if (previewQuality === 'auto') {
+        setAutoScale((current) => nextAutoScale(current, performance.now() - started, 1000 / Math.max(1, latest.frameRate)))
+      }
       previewScheduler.prefetch(latest.clips, latest.assets, latest.playhead, latest.frameRate)
       if (latest.playing) {
         frame = requestAnimationFrame(tick)
@@ -217,7 +240,7 @@ export function Preview() {
 
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing])
+  }, [playing, previewQuality, previewSize.width, previewSize.height])
 
   const clipDuration = duration()
   const totalDuration = Math.max(clipDuration, seekLimit())
@@ -233,7 +256,7 @@ export function Preview() {
             ['--preview-ratio' as string]: width / height,
           }}
         >
-          <canvas ref={canvasRef} width={width} height={height} data-testid="preview-canvas" />
+          <canvas ref={canvasRef} width={previewSize.width} height={previewSize.height} data-testid="preview-canvas" />
         </div>
         {clips.length === 0 ? <EmptyState /> : null}
         {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
@@ -260,6 +283,76 @@ export function Preview() {
           Scopes
         </button>
         <VoiceoverRecorder />
+        <label className="field" htmlFor="preview-quality">
+          Preview quality
+          <select
+            id="preview-quality"
+            name="preview-quality"
+            data-testid="preview-quality"
+            value={previewQuality}
+            onChange={(event) => {
+              const next = event.target.value as PreviewQuality
+              setPreviewQuality(next)
+              savePreviewQuality(next)
+            }}
+          >
+            {PREVIEW_QUALITIES.map((quality) => (
+              <option key={quality} value={quality}>{quality === 'half' ? '1/2' : quality === 'quarter' ? '1/4' : quality}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field" htmlFor="preview-proxies">
+          <input
+            id="preview-proxies"
+            name="preview-proxies"
+            data-testid="preview-proxies"
+            type="checkbox"
+            checked={proxyEnabled}
+            onChange={(event) => {
+              setProxyEnabled(event.target.checked)
+              saveProxyEnabled(event.target.checked)
+            }}
+          />
+          Proxies
+        </label>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          data-testid="render-inout"
+          onClick={() => {
+            const state = useProjectStore.getState()
+            const start = state.inPoint ?? 0
+            const end = state.outPoint ?? state.duration()
+            const segments = planRenderSegments(state.clips, state.tracks, start, end)
+            void (async () => {
+              for (const segment of segments) {
+                const canvas = document.createElement('canvas')
+                canvas.width = Math.max(2, Math.round(state.width / 2))
+                canvas.height = Math.max(2, Math.round(state.height / 2))
+                const ctx = canvas.getContext('2d')
+                if (!ctx) continue
+                mediaRuntime.draw(ctx, state.clips, state.assets, segment.start, canvas.width, canvas.height, state.tracks)
+                const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.7))
+                if (blob) await writeRenderSegment(segment.key, blob)
+              }
+              useProjectStore.getState().setStatusMessage('Rendered the In/Out range into the local preview cache.')
+            })()
+          }}
+        >
+          Render In/Out
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          data-testid="clear-render-cache"
+          onClick={() => {
+            void clearRenderCache().then(() => {
+              useProjectStore.getState().setStatusMessage('Cleared the local preview cache.')
+            })
+          }}
+        >
+          Clear cache
+        </button>
       </div>
       <div className="transport">
         <Range

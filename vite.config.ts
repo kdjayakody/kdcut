@@ -12,7 +12,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'sample-demo.webm'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'sample-demo.webm', 'coi-serviceworker.js'],
       manifest: {
         name: 'KDCut',
         short_name: 'KDCut',

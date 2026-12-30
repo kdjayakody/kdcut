@@ -4,6 +4,7 @@ import { readWebmDurationSeconds, resolveHtmlMediaDuration } from './mediaDurati
 import { detectKind } from './mime'
 import { chooseDecodePath, unsupportedMediaMessage } from './codecSupport'
 import { demuxMedia } from './demux/demuxMedia'
+import { probeMediaBytes } from './mediaProbe'
 import { DEFAULT_IMAGE_DURATION, type MediaAsset, type MediaKind } from '../types'
 
 function waitForEvent(
@@ -109,11 +110,27 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
   let width: number | undefined
   let height: number | undefined
   let channelCount: number | undefined
+  let rotation: number | undefined
+  let frameRate: number | undefined
+  let videoCodec: string | undefined
+  let audioCodec: string | undefined
 
   try {
     if (kind === 'video' || kind === 'audio') {
       try {
-        const demuxed = demuxMedia(await file.arrayBuffer(), file.type)
+        const bytes = await file.arrayBuffer()
+        const probed = probeMediaBytes(bytes, file.type)
+        const videoTrack = probed.tracks.find((track) => track.kind === 'video')
+        const audioTrack = probed.tracks.find((track) => track.kind === 'audio')
+        if (probed.durationSec > 0) duration = Math.max(probed.durationSec, 0.1)
+        if (videoTrack?.width) width = videoTrack.width
+        if (videoTrack?.height) height = videoTrack.height
+        rotation = probed.rotation || videoTrack?.rotation
+        frameRate = videoTrack?.frameRate
+        videoCodec = videoTrack?.codec
+        audioCodec = audioTrack?.codec
+        if (audioTrack?.channelCount) channelCount = audioTrack.channelCount
+        const demuxed = demuxMedia(bytes, file.type)
         const codec = kind === 'video' ? demuxed.video?.codec ?? demuxed.audio?.codec : demuxed.audio?.codec
         const path = await chooseDecodePath({
           kind,
@@ -131,12 +148,17 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
 
     if (kind === 'video') {
       const meta = await probeVideo(objectUrl, file)
-      duration = Math.max(meta.duration, 0.1)
-      width = meta.width
-      height = meta.height
+      if (!(duration > DEFAULT_IMAGE_DURATION)) duration = Math.max(meta.duration, 0.1)
+      width = width ?? meta.width
+      height = height ?? meta.height
+      if (rotation === 90 || rotation === 270) {
+        const swapped = width
+        width = height
+        height = swapped
+      }
     } else if (kind === 'audio') {
       const meta = await probeAudio(objectUrl, file)
-      duration = Math.max(meta.duration, 0.1)
+      if (!(duration > DEFAULT_IMAGE_DURATION)) duration = Math.max(meta.duration, 0.1)
     } else {
       const meta = await probeImage(objectUrl)
       width = meta.width
@@ -169,6 +191,10 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
     channelCount,
     objectUrl,
     size: file.size,
+    rotation,
+    frameRate,
+    videoCodec,
+    audioCodec,
   }
 }
 

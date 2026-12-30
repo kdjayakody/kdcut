@@ -223,6 +223,12 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("multicamAngle").and_then(Value::as_f64) {
         patch.multicam_angle = Some(v);
     }
+    if let Some(v) = value.get("deinterlace").and_then(Value::as_str) {
+        patch.deinterlace = Some(v.to_string());
+    }
+    if let Some(framing) = value.get("targetFraming") {
+        patch.target_framing = Some(framing.clone());
+    }
     patch
 }
 

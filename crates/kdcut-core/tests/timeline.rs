@@ -50,6 +50,8 @@ fn video_clip() -> TimelineClip {
         stabilize_cache: None,
         multicam_group_id: None,
         multicam_angle: None,
+        deinterlace: None,
+        target_framing: None,
     }
 }
 

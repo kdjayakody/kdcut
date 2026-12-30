@@ -19,6 +19,13 @@ export interface MediaAsset {
   channelCount?: number
   objectUrl: string
   size: number
+  rotation?: number
+  frameRate?: number
+  videoCodec?: string
+  audioCodec?: string
+  interlaced?: boolean
+  colorTransfer?: 'srgb' | 'bt709' | 'hlg' | 'pq'
+  proxyUrl?: string
 }
 
 export interface Track {
@@ -115,6 +122,9 @@ export interface TimelineClip {
   stabilizeCache?: string
   multicamGroupId?: string
   multicamAngle?: number
+  deinterlace?: 'off' | 'bob' | 'blend'
+  targetFraming?: Record<string, { x: number; y: number; scale: number }>
+  colorTransfer?: 'srgb' | 'bt709' | 'hlg' | 'pq'
 }
 
 export const PROJECT_FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const

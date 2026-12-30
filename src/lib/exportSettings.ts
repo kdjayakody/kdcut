@@ -19,6 +19,9 @@ export interface ExportSettings {
   fileName: string
   container: ExportContainerSetting
   transparent: boolean
+  targetSizeMb: number | null
+  smartExport: boolean
+  extraTargets: string[]
 }
 
 export const QUALITY_BITRATES: Record<ExportQuality, number> = {
@@ -41,6 +44,9 @@ export function defaultExportSettings(projectName: string): ExportSettings {
     fileName: defaultExportFileName(projectName),
     container: 'webm',
     transparent: false,
+    targetSizeMb: null,
+    smartExport: false,
+    extraTargets: [],
   }
 }
 
@@ -97,6 +103,11 @@ export function loadExportSettings(projectName: string): ExportSettings {
         ? parsed.container as ExportContainerSetting
         : fallback.container,
       transparent: parsed.transparent === true,
+      targetSizeMb: typeof parsed.targetSizeMb === 'number' && parsed.targetSizeMb > 0 ? parsed.targetSizeMb : null,
+      smartExport: parsed.smartExport === true,
+      extraTargets: Array.isArray(parsed.extraTargets)
+        ? parsed.extraTargets.filter((item): item is string => typeof item === 'string')
+        : [],
     }
   } catch {
     return fallback

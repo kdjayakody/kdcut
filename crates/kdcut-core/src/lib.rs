@@ -1,9 +1,13 @@
+pub mod analysis;
 mod fade;
 pub mod keyframes;
 pub mod model;
 pub mod ops;
 pub mod ops_ext;
+pub mod probe;
 mod protocol;
+pub mod session;
+pub mod simd;
 mod time;
 
 use wasm_bindgen::prelude::*;
@@ -48,6 +52,96 @@ pub fn query_js(state_json: &str, query: &str) -> String {
 #[wasm_bindgen(js_name = parse_snapshot)]
 pub fn parse_snapshot_js(json: &str) -> String {
     parse_snapshot_json(json)
+}
+
+#[wasm_bindgen]
+pub struct WasmEngineSession {
+    inner: session::EngineSession,
+}
+
+#[wasm_bindgen]
+impl WasmEngineSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(state_json: &str) -> Result<WasmEngineSession, String> {
+        Ok(Self {
+            inner: session::EngineSession::load(state_json)?,
+        })
+    }
+
+    pub fn apply(&mut self, command_json: &str) -> String {
+        self.inner.apply(command_json)
+    }
+
+    #[wasm_bindgen(js_name = apply_batch)]
+    pub fn apply_batch(&mut self, commands_json: &str) -> String {
+        self.inner.apply_batch(commands_json)
+    }
+
+    pub fn snapshot(&self) -> String {
+        self.inner.snapshot_json()
+    }
+
+    pub fn query(&self, query: &str) -> String {
+        self.inner.query(query)
+    }
+
+    pub fn revision(&self) -> u32 {
+        self.inner.revision() as u32
+    }
+}
+
+#[wasm_bindgen(js_name = probe_media)]
+pub fn probe_media_js(bytes: &[u8]) -> String {
+    serde_json::to_string(&probe::probe_bytes(bytes)).unwrap_or_else(|_| "{}".to_string())
+}
+
+#[wasm_bindgen(js_name = mix_pcm)]
+pub fn mix_pcm_js(left: &[f32], right: &[f32], gain_l: f32, gain_r: f32) -> Vec<f32> {
+    simd::mix_pcm(left, right, gain_l, gain_r)
+}
+
+#[wasm_bindgen(js_name = simd_enabled)]
+pub fn simd_enabled_js() -> bool {
+    simd::simd_enabled()
+}
+
+#[wasm_bindgen(js_name = plan_render_segments)]
+pub fn plan_render_segments_js(state_json: &str, start: f64, end: f64) -> String {
+    let state: model::TimelineState =
+        serde_json::from_str(state_json).unwrap_or(model::TimelineState {
+            clips: vec![],
+            tracks: vec![],
+            markers: vec![],
+            transitions: vec![],
+            playhead: 0.0,
+            frame_rate: None,
+            in_point: None,
+            out_point: None,
+        });
+    serde_json::to_string(&analysis::plan_render_segments(&state, start, end, 1.0))
+        .unwrap_or_else(|_| "[]".to_string())
+}
+
+#[wasm_bindgen(js_name = plan_smart_export)]
+pub fn plan_smart_export_js(state_json: &str, start: f64, duration: f64) -> String {
+    let state: model::TimelineState =
+        serde_json::from_str(state_json).unwrap_or(model::TimelineState {
+            clips: vec![],
+            tracks: vec![],
+            markers: vec![],
+            transitions: vec![],
+            playhead: 0.0,
+            frame_rate: None,
+            in_point: None,
+            out_point: None,
+        });
+    serde_json::to_string(&analysis::plan_smart_export(&state, start, duration))
+        .unwrap_or_else(|_| "[]".to_string())
+}
+
+#[wasm_bindgen(js_name = thread_count)]
+pub fn thread_count_js() -> u32 {
+    1
 }
 
 #[cfg(test)]
@@ -102,6 +196,8 @@ mod tests {
             stabilize_cache: None,
             multicam_group_id: None,
             multicam_angle: None,
+            deinterlace: None,
+            target_framing: None,
         }
     }
 

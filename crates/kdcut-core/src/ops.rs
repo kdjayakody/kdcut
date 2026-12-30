@@ -222,6 +222,8 @@ pub struct ClipPatch {
     pub stabilize_cache: Option<Option<String>>,
     pub multicam_group_id: Option<Option<String>>,
     pub multicam_angle: Option<f64>,
+    pub deinterlace: Option<String>,
+    pub target_framing: Option<serde_json::Value>,
 }
 
 pub fn update_clip(
@@ -419,6 +421,12 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(angle) = patch.multicam_angle {
         clip.multicam_angle = Some(angle.max(0.0));
+    }
+    if let Some(mode) = &patch.deinterlace {
+        clip.deinterlace = Some(mode.clone());
+    }
+    if let Some(framing) = &patch.target_framing {
+        clip.target_framing = Some(framing.clone());
     }
     if let Some(trim_in) = patch.trim_in {
         clip.trim_in = trim_in;

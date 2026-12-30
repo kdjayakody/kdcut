@@ -4,6 +4,9 @@ import { estimateAnimationBytes, exportAnimatedGif, exportAnimatedWebp } from '.
 import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { defaultExportFileName, formatByteSize, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
+import { DEFAULT_EXPORT_TARGETS, exportTargetFileName } from '../lib/multiExport'
+import { planTargetSize, targetBytesFromMegabytes } from '../lib/targetSize'
+import { canUseWebCodecsExport } from '../lib/codecSupport'
 import { exportMenuHint, markedExportRange } from '../lib/exportRange'
 import { pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
@@ -17,6 +20,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   const [animationEstimates, setAnimationEstimates] = useState<{ gif: number | null; webp: number | null }>({ gif: null, webp: null })
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
+  const exportAbortRef = useRef<AbortController | null>(null)
 
   const projectName = useProjectStore((state) => state.projectName)
   const clips = useProjectStore((state) => state.clips)
@@ -46,6 +50,12 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   const activePresetId =
     ASPECT_PRESETS.find((preset) => preset.width === width && preset.height === height)?.id ??
     ASPECT_PRESETS[0].id
+
+  useEffect(() => {
+    const onCancel = () => exportAbortRef.current?.abort()
+    window.addEventListener('kdcut-cancel-export', onCancel)
+    return () => window.removeEventListener('kdcut-cancel-export', onCancel)
+  }, [])
 
   useEffect(() => {
     return useProjectStore.subscribe((state, prev) => {
@@ -111,6 +121,8 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
       return
     }
     setPlaying(false)
+    const controller = new AbortController()
+    exportAbortRef.current = controller
     setBusyLabel('Exporting locally…')
     setExportProgress(0)
     try {
@@ -121,32 +133,73 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         ? resolveExportSize(settings.resolution, width, height)
         : { width, height }
       const mimeType = pickRecorderMimeType()
-      const result = await exportTimeline({
-        clips,
-        assets,
-        width: size.width,
-        height: size.height,
-        duration: Math.max(0.1, rangeEnd - rangeStart),
-        startTime: rangeStart,
-        frameRate: settings?.frameRate ?? frameRate,
-        volume,
-        muted,
-        tracks,
-        transitions: useProjectStore.getState().transitions,
-        transparent: Boolean(settings?.transparent && (settings?.container ?? 'webm') === 'webm'),
-        videoBitsPerSecond: settings ? QUALITY_BITRATES[settings.quality] : undefined,
-        container: settings?.container ?? (mimeType.includes('mp4') ? 'mp4' : 'webm'),
-        fileName: settings
-          ? sanitizeExportFileName(settings.fileName, settings.container)
-          : undefined,
-        onProgress: setExportProgress,
-      })
-      downloadBlob(result.blob, result.filename)
-      setStatusMessage(`Exported ${result.filename}`)
+      const durationSec = Math.max(0.1, rangeEnd - rangeStart)
+      const targetBytes = settings?.targetSizeMb ? targetBytesFromMegabytes(settings.targetSizeMb) : undefined
+      const targetPlan = targetBytes
+        ? planTargetSize({
+            durationSec,
+            targetBytes,
+            width: size.width,
+            height: size.height,
+            frameRate: settings?.frameRate ?? frameRate,
+            bitrateControl: await canUseWebCodecsExport(settings?.container ?? 'webm'),
+          })
+        : null
+      if (targetPlan?.impossible) {
+        throw new Error(targetPlan.warning ?? 'This target file size cannot be encoded.')
+      }
+      const jobs = [
+        {
+          width: size.width,
+          height: size.height,
+          fileName: settings
+            ? sanitizeExportFileName(settings.fileName, settings.container)
+            : undefined,
+          container: settings?.container ?? (mimeType.includes('mp4') ? 'mp4' : 'webm'),
+          exportTargetId: undefined as string | undefined,
+        },
+        ...DEFAULT_EXPORT_TARGETS.filter((target) => settings?.extraTargets.includes(target.id)).map((target) => ({
+          width: target.width,
+          height: target.height,
+          fileName: exportTargetFileName(settings?.fileName ?? defaultExportFileName(projectName), target),
+          container: target.container,
+          exportTargetId: target.id,
+        })),
+      ]
+      const names: string[] = []
+      for (let index = 0; index < jobs.length; index += 1) {
+        const job = jobs[index]
+        setBusyLabel(jobs.length > 1 ? `Exporting ${index + 1} of ${jobs.length}…` : 'Exporting locally…')
+        const result = await exportTimeline({
+          clips,
+          assets,
+          width: job.width,
+          height: job.height,
+          duration: durationSec,
+          startTime: rangeStart,
+          frameRate: settings?.frameRate ?? frameRate,
+          volume,
+          muted,
+          tracks,
+          transitions: useProjectStore.getState().transitions,
+          transparent: Boolean(settings?.transparent && (settings?.container ?? 'webm') === 'webm'),
+          videoBitsPerSecond: targetPlan?.videoBitrate ?? (settings ? QUALITY_BITRATES[settings.quality] : undefined),
+          container: job.container,
+          fileName: job.fileName,
+          targetBytes,
+          exportTargetId: job.exportTargetId,
+          signal: controller.signal,
+          onProgress: (progress) => setExportProgress((index + progress) / jobs.length),
+        })
+        downloadBlob(result.blob, result.filename)
+        names.push(result.filename)
+      }
+      setStatusMessage(names.length > 1 ? `Exported ${names.join(', ')}` : `Exported ${names[0]}`)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Export failed'
       setStatusMessage(message)
     } finally {
+      exportAbortRef.current = null
       setBusyLabel(null)
       setExportProgress(null)
     }
@@ -538,6 +591,10 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         timelineDuration={timelineDuration}
         inPoint={inPoint}
         outPoint={outPoint}
+        clips={clips}
+        assets={assets}
+        tracks={tracks}
+        bitrateControl
         onClose={() => setExportDialogOpen(false)}
         onExport={(settings, rangeMode) => void onExport(settings, rangeMode)}
       />

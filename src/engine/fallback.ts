@@ -124,6 +124,8 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     else delete next.multicamGroupId
   }
   if (patch.multicamAngle !== undefined) next.multicamAngle = Number.isFinite(patch.multicamAngle) ? Math.max(0, patch.multicamAngle) : clip.multicamAngle
+  if (patch.deinterlace !== undefined) next.deinterlace = patch.deinterlace
+  if (patch.targetFraming !== undefined) next.targetFraming = patch.targetFraming
   if (patch.voice !== undefined) next.voice = patch.voice
   if (patch.linkGroupId !== undefined) {
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId
