@@ -127,7 +127,14 @@ export function muxWebm(options: {
     : null
   const tracks = element([0x16, 0x54, 0xae, 0x6b], concat([track, ...(audioTrack ? [audioTrack] : [])]))
 
+  type Block = { timestampMs: number; track: 1 | 2; keyFrame: boolean; data: Uint8Array }
+  const blocks: Block[] = [
+    ...options.frames.map((frame) => ({ timestampMs: frame.timestampMs, track: 1 as const, keyFrame: frame.keyFrame, data: frame.data })),
+    ...(options.audio ?? []).map((packet) => ({ timestampMs: packet.timestampMs, track: 2 as const, keyFrame: true, data: packet.data })),
+  ].sort((a, b) => a.timestampMs - b.timestampMs || a.track - b.track)
+
   const clusters: Uint8Array[] = []
+  const clusterTimes: number[] = []
   let clusterStart = 0
   let clusterParts: Uint8Array[] = [uintElement([0xe7], 0)]
 
@@ -136,37 +143,29 @@ export function muxWebm(options: {
     clusters.push(element([0x1f, 0x43, 0xb6, 0x75], concat(clusterParts)))
   }
 
-  for (const frame of options.frames) {
-    if (frame.timestampMs - clusterStart >= 30_000 && clusterParts.length > 1) {
+  for (const block of blocks) {
+    const startsCluster = clusterParts.length > 1 && (
+      block.timestampMs - clusterStart >= 30_000
+      || (block.track === 1 && block.keyFrame && block.timestampMs - clusterStart >= 1_000)
+    )
+    if (startsCluster) {
       flushCluster()
-      clusterStart = frame.timestampMs
-      clusterParts = [uintElement([0xe7], clusterStart)]
+      clusterStart = block.timestampMs
+      clusterParts = [uintElement([0xe7], Math.max(0, Math.round(clusterStart)))]
     }
-    const relative = Math.max(0, Math.round(frame.timestampMs - clusterStart))
+    if (clusterParts.length === 1) clusterTimes.push(clusterStart)
+    // SimpleBlock timecodes are signed 16-bit offsets from the cluster timecode.
+    const relative = Math.max(-32768, Math.min(32767, Math.round(block.timestampMs - clusterStart)))
     const header = new Uint8Array(4)
-    header[0] = 0x81
+    header[0] = block.track === 1 ? 0x81 : 0x82
     header[1] = (relative >> 8) & 0xff
     header[2] = relative & 0xff
-    header[3] = frame.keyFrame ? 0x80 : 0x00
-    clusterParts.push(element([0xa3], concat([header, frame.data])))
-  }
-  for (const packet of options.audio ?? []) {
-    if (packet.timestampMs - clusterStart >= 30_000 && clusterParts.length > 1) {
-      flushCluster()
-      clusterStart = packet.timestampMs
-      clusterParts = [uintElement([0xe7], clusterStart)]
-    }
-    const relative = Math.max(0, Math.round(packet.timestampMs - clusterStart))
-    const header = new Uint8Array(4)
-    header[0] = 0x82
-    header[1] = (relative >> 8) & 0xff
-    header[2] = relative & 0xff
-    header[3] = 0x80
-    clusterParts.push(element([0xa3], concat([header, packet.data])))
+    header[3] = block.track === 1 && !block.keyFrame ? 0x00 : 0x80
+    clusterParts.push(element([0xa3], concat([header, block.data])))
   }
   flushCluster()
 
-  const cues = buildCues(options.frames)
+  const cues = buildCues(options.frames, info.length + tracks.length, clusters, clusterTimes)
   const segmentPayload = concat([info, tracks, ...clusters, cues])
   const segment = concat([
     new Uint8Array([0x18, 0x53, 0x80, 0x67]),
@@ -179,15 +178,30 @@ export function muxWebm(options: {
   return new Blob([copy], { type: 'video/webm' })
 }
 
-function buildCues(frames: MuxedFrame[]): Uint8Array {
+function buildCues(
+  frames: MuxedFrame[],
+  firstClusterOffset: number,
+  clusters: Uint8Array[],
+  clusterTimes: number[],
+): Uint8Array {
+  const offsets: number[] = []
+  let offset = firstClusterOffset
+  for (const cluster of clusters) {
+    offsets.push(offset)
+    offset += cluster.length
+  }
   const points: Uint8Array[] = []
   for (const frame of frames) {
     if (!frame.keyFrame) continue
+    let index = 0
+    for (let i = 0; i < clusterTimes.length; i += 1) {
+      if (clusterTimes[i] <= frame.timestampMs + 0.5) index = i
+    }
     points.push(element([0xbb], concat([
       uintElement([0xb3], Math.max(0, Math.round(frame.timestampMs))),
       element([0xb7], concat([
         uintElement([0xf7], 1),
-        uintElement([0xf1], 0),
+        uintElement([0xf1], offsets[index] ?? 0),
       ])),
     ])))
   }
