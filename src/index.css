@@ -687,7 +687,7 @@ input[type="range"]::-moz-range-thumb {
 
 .preview-column {
   display: grid;
-  grid-template-rows: minmax(64px, 1fr) auto;
+  grid-template-rows: minmax(120px, 1fr) auto auto auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -985,7 +985,7 @@ input[type="range"]::-moz-range-thumb {
   position: sticky;
   top: 0;
   z-index: 3;
-  height: 28px;
+  height: 44px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   touch-action: none;
@@ -998,8 +998,8 @@ input[type="range"]::-moz-range-thumb {
   left: 0;
   z-index: 7;
   width: var(--track-label-width, 148px);
-  height: 28px;
-  margin-bottom: -28px;
+  height: 44px;
+  margin-bottom: -44px;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   background: var(--panel);
@@ -1020,7 +1020,7 @@ input[type="range"]::-moz-range-thumb {
 
 .timeline-marker {
   position: absolute;
-  top: 2px;
+  top: 1px;
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -1611,6 +1611,67 @@ input[type="range"]::-moz-range-thumb {
 
 .app-shell[data-layout="phone"] .ruler-corner {
   margin-bottom: -52px;
+}
+
+.app-shell:not([data-layout="phone"]) .timeline-marker[data-at-start="true"] {
+  top: 1px;
+}
+
+.color-scopes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 14px 8px;
+  max-height: 108px;
+}
+
+.color-scopes h3 {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+
+.color-scopes canvas {
+  width: 100%;
+  height: 56px;
+  background: #111;
+  border: 1px solid var(--line);
+}
+
+.voiceover-recorder {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.voiceover-level {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--raised);
+}
+
+.voiceover-level span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.inspector .field-pair .btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.keyframe-diamond {
+  position: absolute;
+  top: 2px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: #f8fafc;
+  border: 1px solid #111;
+  pointer-events: auto;
 }
 
 .app-shell[data-layout="phone"] .timeline-marker {
