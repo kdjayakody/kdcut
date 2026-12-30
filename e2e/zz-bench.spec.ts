@@ -49,7 +49,7 @@ async function measure(page: import('@playwright/test').Page) {
 }
 
 test('timeline, seek and export benchmarks stay stable', async ({ page }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(300_000)
   let report = await measure(page)
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const stable =

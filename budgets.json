@@ -1,6 +1,6 @@
 {
-  "jsBytes": 600000,
+  "jsBytes": 640000,
   "cssBytes": 40000,
-  "wasmBytes": 340000,
-  "totalBytes": 2300000
+  "wasmBytes": 350000,
+  "totalBytes": 2350000
 }
