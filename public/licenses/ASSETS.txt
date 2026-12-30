@@ -1,0 +1,15 @@
+Bundled fonts
+- Noto Sans, Noto Sans Sinhala, Noto Sans Tamil
+- License: SIL Open Font License 1.1
+- Source: https://github.com/notofonts
+- License text: public/licenses/OFL-Noto.txt
+
+Bundled stickers
+- star, heart, check, burst, arrow, speech
+- Original KDCut artwork
+- License: MIT (same as the project)
+
+Bundled sounds
+- click, pop, whoosh, notify, hit, bed-calm, bed-bright
+- Original KDCut synthesis, no third-party samples
+- License: MIT (same as the project)

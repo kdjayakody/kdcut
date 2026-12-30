@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { loadBundledFonts } from './lib/fonts'
 import { startServiceWorker } from './lib/pwaUpdate'
 import './index.css'
 import App from './App.tsx'
@@ -7,6 +8,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { useProjectStore } from './store/projectStore'
 
 startServiceWorker()
+void loadBundledFonts()
 
 window.addEventListener('unhandledrejection', (event) => {
   const reason = event.reason instanceof Error ? event.reason.message : 'Something went wrong'

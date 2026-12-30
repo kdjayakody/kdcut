@@ -1,6 +1,7 @@
 import { drawDemoFrame } from './demo'
 import { effectiveOpacity } from './fade'
 import { resolvedClip } from './keyframes'
+import { drawShapeClip, drawTextClip } from './textRender'
 import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from './transform'
 import { activeTransitionAt } from './transitions'
 import { applyDenoiseToCanvas, clipDenoise, denoiseActive } from './videoDenoise'
@@ -190,27 +191,10 @@ export function composeTimelineFrame(
   for (const raw of textClips) {
     if (playhead < raw.start || playhead >= raw.start + raw.duration) continue
     const clip = resolvedClip(raw, playhead)
-    const text = clip.text ?? 'Text'
-    const fontSize = clip.fontSize ?? 48
-    const x = (clip.x ?? 0.5) * width
-    const y = (clip.y ?? 0.82) * height
-    const lines = text.split('\n')
-    const lineHeight = fontSize * 1.2
-    const startY = y - ((lines.length - 1) * lineHeight) / 2
-
     ctx.save()
     ctx.globalAlpha = effectiveOpacity(clip, playhead)
-    ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, sans-serif`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.lineWidth = Math.max(4, fontSize / 12)
-    ctx.strokeStyle = 'rgba(0,0,0,0.65)'
-    ctx.fillStyle = clip.color ?? '#ffffff'
-    for (let i = 0; i < lines.length; i += 1) {
-      const lineY = startY + i * lineHeight
-      ctx.strokeText(lines[i], x, lineY)
-      ctx.fillText(lines[i], x, lineY)
-    }
+    if (clip.shape) drawShapeClip(ctx, clip, width, height)
+    else drawTextClip(ctx, clip, playhead, width, height)
     ctx.restore()
   }
 }

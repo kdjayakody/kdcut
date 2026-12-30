@@ -6,6 +6,28 @@ export type MediaKind = 'video' | 'audio' | 'image'
 export type ClipKind = 'video' | 'audio' | 'image' | 'text' | 'generated'
 export type TrackKind = 'video' | 'text' | 'audio'
 export type FitMode = 'fit' | 'fill'
+export type TextAlign = 'left' | 'center' | 'right'
+export type TextAnim = 'none' | 'fade' | 'pop' | 'typewriter' | 'slide'
+export type CaptionAnim = 'highlight' | 'pop' | 'typewriter' | 'one-word'
+export type ClipAnimPreset = string
+
+export interface CaptionWord {
+  text: string
+  start: number
+  end: number
+}
+
+export interface TranscriptWord {
+  text: string
+  start: number
+  end: number
+  clipId: string
+}
+
+export interface ProjectTranscript {
+  language: string
+  words: TranscriptWord[]
+}
 export type { ClipKeyframes, TimelineTransition, VoiceEffectSettings }
 
 export interface MediaAsset {
@@ -78,6 +100,31 @@ export interface TimelineClip {
   text?: string
   fontSize?: number
   color?: string
+  fontFamily?: string
+  fontWeight?: number
+  strokeColor?: string
+  strokeWidth?: number
+  shadowColor?: string
+  shadowBlur?: number
+  shadowOffsetX?: number
+  shadowOffsetY?: number
+  backgroundColor?: string
+  backgroundPadding?: number
+  textAlign?: TextAlign
+  lineSpacing?: number
+  textAnimIn?: TextAnim
+  textAnimOut?: TextAnim
+  caption?: boolean
+  captionStyleId?: string
+  captionAnim?: CaptionAnim
+  highlightColor?: string
+  words?: CaptionWord[]
+  animIn?: ClipAnimPreset
+  animOut?: ClipAnimPreset
+  animCombo?: ClipAnimPreset
+  animDuration?: number
+  shape?: 'rect' | 'ellipse' | 'arrow' | 'line'
+  stickerId?: string
   /** Colour label of the clip block in the timeline (#231). */
   labelColor?: string
   x?: number
@@ -138,6 +185,8 @@ export interface ProjectSnapshot {
   inPoint?: number | null
   outPoint?: number | null
   ripple?: boolean
+  captionStyleId?: string
+  transcript?: ProjectTranscript
 }
 
 export interface AspectPreset {
