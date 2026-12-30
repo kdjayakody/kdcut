@@ -395,7 +395,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   frameRate: DEFAULT_FRAME_RATE,
   inPoint: null,
   outPoint: null,
-  ripple: true,
+  ripple: false,
   selectedTrackId: VIDEO_TRACK_ID,
   tool: 'select',
   attributeClipboard: null,
@@ -1340,10 +1340,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   setSourceMarks: (assetId, sourceIn, sourceOut) => set({ sourceAssetId: assetId, sourceIn, sourceOut }),
 
   jumpHistory: (index) => {
-    const { past } = get()
-    if (index < 0 || index > past.length) return
-    const steps = past.length - index
-    for (let i = 0; i < steps; i += 1) get().undo()
+    const { past, future } = get()
+    if (index < 0 || index > past.length + future.length) return
+    if (index <= past.length) {
+      const steps = past.length - index
+      for (let i = 0; i < steps; i += 1) get().undo()
+    } else {
+      const steps = index - past.length
+      for (let i = 0; i < steps; i += 1) get().redo()
+    }
   },
 
   historyEntries: () => {
@@ -1857,7 +1862,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       frameRate: normalizeFrameRate(snapshot.frameRate),
       inPoint: snapshot.inPoint ?? null,
       outPoint: snapshot.outPoint ?? null,
-      ripple: snapshot.ripple ?? true,
+      ripple: snapshot.ripple ?? false,
       past: history?.past ?? [],
       future: history?.future ?? [],
       pxPerSecond: snapshot.pxPerSecond
@@ -1893,7 +1898,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       frameRate: normalizeFrameRate(snapshot.frameRate),
       inPoint: snapshot.inPoint ?? null,
       outPoint: snapshot.outPoint ?? null,
-      ripple: snapshot.ripple ?? true,
+      ripple: snapshot.ripple ?? false,
       pxPerSecond: snapshot.pxPerSecond ?? get().pxPerSecond,
       zoomMode: snapshot.zoomMode ?? get().zoomMode,
       selectedClipId: null,

@@ -199,7 +199,7 @@ function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHisto
       frameRate: typeof value.frameRate === 'number' ? value.frameRate : 30,
       inPoint: typeof value.inPoint === 'number' ? value.inPoint : null,
       outPoint: typeof value.outPoint === 'number' ? value.outPoint : null,
-      ripple: value.ripple !== false,
+      ripple: value.ripple === true,
     }
   }
   if (Array.isArray(value.tracks) && value.clips === undefined && value.markers === undefined) {
