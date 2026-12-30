@@ -4,6 +4,7 @@ import { estimateAnimationBytes, exportAnimatedGif, exportAnimatedWebp } from '.
 import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { defaultExportFileName, formatByteSize, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
+import { exportMenuHint, markedExportRange } from '../lib/exportRange'
 import { pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
@@ -99,7 +100,10 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     }
   }
 
-  const onExport = async (settings?: ExportSettings) => {
+  const timelineDuration = duration()
+  const exportRange = markedExportRange(inPoint, outPoint, timelineDuration)
+
+  const onExport = async (settings?: ExportSettings, rangeMode: 'inout' | 'full' = 'inout') => {
     setExportMenuOpen(false)
     setExportDialogOpen(false)
     if (clips.length === 0) {
@@ -110,8 +114,9 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     setBusyLabel('Exporting locally…')
     setExportProgress(0)
     try {
-      const rangeStart = inPoint ?? 0
-      const rangeEnd = outPoint ?? duration()
+      const useMarks = rangeMode !== 'full' && exportRange.marked
+      const rangeStart = useMarks ? exportRange.start : 0
+      const rangeEnd = useMarks ? exportRange.end : timelineDuration
       const size = settings
         ? resolveExportSize(settings.resolution, width, height)
         : { width, height }
@@ -188,7 +193,6 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   useEffect(() => {
     if (!exportMenuOpen || clips.length === 0) return
     let cancelled = false
-    setAnimationEstimates({ gif: null, webp: null })
     const rangeStart = inPoint ?? 0
     const options = {
       clips,
@@ -387,7 +391,12 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
             aria-haspopup="menu"
             aria-expanded={menuVisible}
             aria-controls={menuVisible ? 'export-menu' : undefined}
-            onClick={() => setExportMenuOpen((open) => !open)}
+            onClick={() => {
+              setExportMenuOpen((open) => {
+                if (!open) setAnimationEstimates({ gif: null, webp: null })
+                return !open
+              })
+            }}
             disabled={disabled}
           >
             <Icon name="export" />
@@ -414,7 +423,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
               >
                 <span className="export-menu-title">Export video</span>
                 <span className="export-menu-hint">
-                  Full timeline as WebM or MP4. Track mute and solo match preview.
+                  {exportMenuHint(exportRange, 'WebM or MP4')}
                 </span>
               </button>
               <button
@@ -520,9 +529,12 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         projectName={projectName}
         projectWidth={width}
         projectHeight={height}
-        duration={Math.max(0.1, (outPoint ?? duration()) - (inPoint ?? 0))}
+        duration={exportRange.duration}
+        timelineDuration={timelineDuration}
+        inPoint={inPoint}
+        outPoint={outPoint}
         onClose={() => setExportDialogOpen(false)}
-        onExport={(settings) => void onExport(settings)}
+        onExport={(settings, rangeMode) => void onExport(settings, rangeMode)}
       />
     </header>
   )

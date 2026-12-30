@@ -4,6 +4,7 @@ import { extensionForMime, pickRecorderMimeType } from './mime'
 import { formatTimecode } from './time'
 import { exportTimelineWebCodecs } from './webcodecsExport'
 import { runExportInWorker } from './exportWorkerClient'
+import { finalizeRecordedWebm } from './webmFinalize'
 import type { MediaAsset, TimelineClip } from '../types'
 
 export type FrameFormat = 'png' | 'jpeg'
@@ -232,7 +233,8 @@ async function exportTimelineMediaRecorder(
 
     exportRuntime.sync(options.clips, options.assets, startTime + duration, false, options.volume, options.muted, 1, options.tracks ?? [])
     recorder.stop()
-    const blob = await finished
+    const recorded = await finished
+    const blob = mimeType.includes('webm') ? await finalizeRecordedWebm(recorded, duration) : recorded
     const extension = extensionForMime(mimeType)
     const filename = options.fileName
       ? `${options.fileName.replace(/\.[a-z0-9]+$/i, '')}.${extension}`

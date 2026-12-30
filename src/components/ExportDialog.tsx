@@ -11,6 +11,7 @@ import {
   saveExportSettings,
   type ExportSettings,
 } from '../lib/exportSettings'
+import { describeExportRange, markedExportRange } from '../lib/exportRange'
 
 export function ExportDialog({
   open,
@@ -18,6 +19,9 @@ export function ExportDialog({
   projectWidth,
   projectHeight,
   duration,
+  timelineDuration,
+  inPoint,
+  outPoint,
   onClose,
   onExport,
 }: {
@@ -26,18 +30,23 @@ export function ExportDialog({
   projectWidth: number
   projectHeight: number
   duration: number
+  timelineDuration: number
+  inPoint: number | null
+  outPoint: number | null
   onClose: () => void
-  onExport: (settings: ExportSettings) => void
+  onExport: (settings: ExportSettings, rangeMode: 'inout' | 'full') => void
 }) {
   const titleId = useId()
   const firstFieldRef = useRef<HTMLSelectElement>(null)
   const [settings, setSettings] = useState<ExportSettings>(() => loadExportSettings(projectName))
   const [openedFor, setOpenedFor] = useState<string | null>(open ? projectName : null)
   const [formats, setFormats] = useState<ExportFormatChoice[]>([])
+  const [rangeMode, setRangeMode] = useState<'inout' | 'full'>('inout')
 
   if (open && openedFor !== projectName) {
     setOpenedFor(projectName)
     setSettings(loadExportSettings(projectName))
+    setRangeMode('inout')
   } else if (!open && openedFor !== null) {
     setOpenedFor(null)
   }
@@ -79,8 +88,11 @@ export function ExportDialog({
 
   if (!open) return null
 
+  const marked = markedExportRange(inPoint, outPoint, timelineDuration)
+  const full = markedExportRange(null, null, timelineDuration)
+  const activeRange = marked.marked && rangeMode === 'inout' ? marked : full
   const size = resolveExportSize(settings.resolution, projectWidth, projectHeight)
-  const estimate = estimateExportBytes(duration, settings.quality)
+  const estimate = estimateExportBytes(activeRange.duration || duration, settings.quality)
 
   return (
     <div className="modal-backdrop" data-testid="export-dialog-backdrop">
@@ -102,7 +114,7 @@ export function ExportDialog({
           onSubmit={(event) => {
             event.preventDefault()
             saveExportSettings(settings)
-            onExport(settings)
+            onExport(settings, marked.marked ? rangeMode : 'full')
           }}
         >
           <label className="field" htmlFor="export-resolution">
@@ -179,6 +191,32 @@ export function ExportDialog({
               onChange={(event) => setSettings({ ...settings, fileName: event.target.value })}
             />
           </label>
+          {marked.marked ? (
+            <fieldset className="export-range" data-testid="export-range">
+              <legend>Range</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="export-range"
+                  checked={rangeMode === 'inout'}
+                  onChange={() => setRangeMode('inout')}
+                />
+                In/Out range
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="export-range"
+                  checked={rangeMode === 'full'}
+                  onChange={() => setRangeMode('full')}
+                />
+                Full timeline
+              </label>
+            </fieldset>
+          ) : null}
+          <p className="export-range-label" data-testid="export-range-label">
+            {describeExportRange(activeRange)}
+          </p>
           <p className="export-estimate" data-testid="export-estimate">
             {size.width}×{size.height} · about {formatByteSize(estimate)}
           </p>

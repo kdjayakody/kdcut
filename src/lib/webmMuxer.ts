@@ -84,6 +84,8 @@ export function muxWebm(options: {
   channels?: number
   frames: MuxedFrame[]
   audio?: MuxedAudioPacket[]
+  includeDuration?: boolean
+  includeCues?: boolean
 }): Blob {
   const ebml = element([0x1a, 0x45, 0xdf, 0xa3], concat([
     uintElement([0x42, 0x86], 1),
@@ -97,7 +99,7 @@ export function muxWebm(options: {
 
   const info = element([0x15, 0x49, 0xa9, 0x66], concat([
     uintElement([0x2a, 0xd7, 0xb1], 1_000_000),
-    float64Element([0x44, 0x89], options.durationMs),
+    ...(options.includeDuration === false ? [] : [float64Element([0x44, 0x89], options.durationMs)]),
     stringElement([0x4d, 0x80], 'KDCut'),
     stringElement([0x57, 0x41], 'KDCut'),
   ]))
@@ -165,7 +167,9 @@ export function muxWebm(options: {
   }
   flushCluster()
 
-  const cues = buildCues(options.frames, info.length + tracks.length, clusters, clusterTimes)
+  const cues = options.includeCues === false
+    ? new Uint8Array()
+    : buildCues(options.frames, info.length + tracks.length, clusters, clusterTimes)
   const segmentPayload = concat([info, tracks, ...clusters, cues])
   const segment = concat([
     new Uint8Array([0x18, 0x53, 0x80, 0x67]),

@@ -3,7 +3,7 @@ import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR } from './aud
 import { clipPreservePitch, clipSpeed } from './clipSpeed'
 import { timeStretchBuffer } from './timeStretch'
 import { loadMediaBlob } from './idb'
-import { reverseAudioBuffer } from './reverseAudio'
+import { reverseAudioBuffer, reversedBufferOffset } from './reverseAudio'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
 const SAMPLE_RATE = 48000
@@ -78,10 +78,12 @@ export async function mixTimelineAudio(options: {
 
     const localStart = mixStart - clip.start
     const playDuration = mixEnd - mixStart
-    const offset = clip.reversed
-      ? Math.max(0, buffer.duration - (clip.trimOut - localStart * speed))
+    const sourceTime = clip.reversed
+      ? clip.trimOut - localStart * speed
       : clip.trimIn + localStart * speed
-    const sourceOffset = keepPitch ? offset / speed : offset
+    const sourceOffset = clip.reversed
+      ? reversedBufferOffset(sourceBuffer.duration, keepPitch ? sourceTime / speed : sourceTime)
+      : (keepPitch ? sourceTime / speed : sourceTime)
     const sourceDuration = keepPitch ? playDuration : playDuration * speed
     source.start(mixStart - startTime, Math.max(0, sourceOffset), sourceDuration)
   }
