@@ -573,6 +573,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
   updateClip: (id, patch) => {
     set((state) => {
+      let fadeMessage: string | null = null
       const clips = state.clips.map((clip) => {
         if (clip.id !== id) return clip
         const asset = clip.assetId ? state.assets.find((item) => item.id === clip.assetId) : undefined
@@ -651,6 +652,26 @@ export const useProjectStore = create<EditorState>((set, get) => ({
             next.fadeIn = clamped.fadeIn
             next.fadeOut = clamped.fadeOut
           }
+          if (patch.fadeIn !== undefined || patch.fadeOut !== undefined) {
+            const appliedIn = next.fadeIn ?? 0
+            const appliedOut = next.fadeOut ?? 0
+            const requestedIn = patch.fadeIn
+            const requestedOut = patch.fadeOut
+            const inClamped = requestedIn !== undefined && (!Number.isFinite(requestedIn) || requestedIn !== appliedIn)
+            const outClamped = requestedOut !== undefined && (!Number.isFinite(requestedOut) || requestedOut !== appliedOut)
+            const otherFadeChanged =
+              (requestedIn !== undefined && requestedOut === undefined && (clip.fadeOut ?? 0) !== appliedOut) ||
+              (requestedOut !== undefined && requestedIn === undefined && (clip.fadeIn ?? 0) !== appliedIn)
+            if (inClamped || outClamped || otherFadeChanged) {
+              if (otherFadeChanged || (inClamped && outClamped) || (requestedIn !== undefined && requestedOut !== undefined)) {
+                fadeMessage = `Fades limited to ${appliedIn.toFixed(2)} s in and ${appliedOut.toFixed(2)} s out`
+              } else if (requestedIn !== undefined) {
+                fadeMessage = `Fade in limited to ${appliedIn.toFixed(2)} s`
+              } else {
+                fadeMessage = `Fade out limited to ${appliedOut.toFixed(2)} s`
+              }
+            }
+          }
         } else if (!supportsVisualFade(clip.kind)) {
           next.fadeIn = clip.fadeIn
           next.fadeOut = clip.fadeOut
@@ -663,11 +684,14 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         })
         return changed ? next : clip
       })
-      if (clips.every((clip, index) => clip === state.clips[index])) return state
+      if (clips.every((clip, index) => clip === state.clips[index])) {
+        return fadeMessage ? { statusMessage: fadeMessage } : state
+      }
       return {
         ...applyClipEdit(state, clips),
         past: appendHistory(state.past, cloneClips(state.clips)),
         future: [],
+        ...(fadeMessage ? { statusMessage: fadeMessage } : {}),
       }
     })
     get().persist()

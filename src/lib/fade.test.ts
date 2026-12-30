@@ -127,6 +127,21 @@ describe('fade state, undo/redo, and persistence', () => {
     expect(useProjectStore.getState().clips[0]).toMatchObject({ fadeIn: 3, fadeOut: 2 })
   })
 
+  it('reports when a typed fade is clamped and stays quiet for in-range values', () => {
+    useProjectStore.getState().updateClip('clip_1', { fadeIn: 1.5 })
+    expect(useProjectStore.getState().statusMessage).toBeNull()
+    expect(useProjectStore.getState().clips[0].fadeIn).toBe(1.5)
+
+    useProjectStore.getState().updateClip('clip_1', { fadeIn: 99 })
+    expect(useProjectStore.getState().clips[0].fadeIn).toBe(5)
+    expect(useProjectStore.getState().statusMessage).toBe('Fade in limited to 5.00 s')
+
+    useProjectStore.getState().setStatusMessage(null)
+    useProjectStore.getState().updateClip('clip_1', { fadeOut: 2 })
+    expect(useProjectStore.getState().clips[0]).toMatchObject({ fadeIn: 3, fadeOut: 2 })
+    expect(useProjectStore.getState().statusMessage).toBe('Fades limited to 3.00 s in and 2.00 s out')
+  })
+
   it('does not add a spurious undo entry when setting an already-zero fade to 0', () => {
     useProjectStore.getState().updateClip('clip_1', { fadeIn: 0 })
     expect(useProjectStore.getState().past).toHaveLength(0)
