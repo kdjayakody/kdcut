@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layoutModeForSize, pinchZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft } from './layout'
+import { layoutModeForSize, maxTimelineZoom, pinchZoom, sliderToZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft, zoomToSlider } from './layout'
 
 describe('layoutModeForSize', () => {
   it('uses the phone studio on small portrait screens', () => {
@@ -22,6 +22,20 @@ describe('layoutModeForSize', () => {
     expect(layoutModeForSize(1024, 768)).toBe('desktop')
     expect(layoutModeForSize(1265, 600)).toBe('desktop')
     expect(layoutModeForSize(1440, 900)).toBe('desktop')
+  })
+})
+
+describe('maxTimelineZoom', () => {
+  it('allows at least 20 px per frame at 30 fps', () => {
+    expect(maxTimelineZoom(30) / 30).toBeGreaterThanOrEqual(20)
+    expect(maxTimelineZoom(30)).toBe(720)
+  })
+
+  it('maps the logarithmic slider back to the same zoom', () => {
+    const min = 20
+    const max = maxTimelineZoom()
+    expect(sliderToZoom(zoomToSlider(80, min, max), min, max)).toBeCloseTo(80, 5)
+    expect(sliderToZoom(1, min, max)).toBeCloseTo(max, 5)
   })
 })
 

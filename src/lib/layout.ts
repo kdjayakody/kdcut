@@ -2,6 +2,30 @@ import { clamp } from './time'
 
 export type LayoutMode = 'desktop' | 'tablet' | 'phone'
 
+export const PROJECT_FPS = 30
+export const MIN_FRAME_PX = 24
+export const DEFAULT_PX_PER_SECOND = 80
+
+/** Highest timeline zoom: about 24 px per frame at the project frame rate. */
+export function maxTimelineZoom(fps = PROJECT_FPS): number {
+  return Math.max(240, Math.round(MIN_FRAME_PX * fps))
+}
+
+export function zoomToSlider(zoom: number, min: number, max: number): number {
+  const safeMin = Math.max(min, 0.001)
+  const safeMax = Math.max(max, safeMin)
+  const clamped = Math.min(safeMax, Math.max(safeMin, zoom))
+  if (safeMax === safeMin) return 0
+  return Math.log(clamped / safeMin) / Math.log(safeMax / safeMin)
+}
+
+export function sliderToZoom(slider: number, min: number, max: number): number {
+  const safeMin = Math.max(min, 0.001)
+  const safeMax = Math.max(max, safeMin)
+  const t = Math.min(1, Math.max(0, slider))
+  return safeMin * (safeMax / safeMin) ** t
+}
+
 export function layoutModeForSize(width: number, height: number): LayoutMode {
   if (width <= 767 || (height <= 500 && width <= 980)) return 'phone'
   if (width <= 900) return 'tablet'

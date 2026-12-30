@@ -364,8 +364,8 @@ it('allows long timeline fit scales and respects both zoom bounds', () => {
   expect(useProjectStore.getState().pxPerSecond).toBe(8.8)
   setPxPerSecond(0, minimum)
   expect(useProjectStore.getState().pxPerSecond).toBe(minimum)
-  setPxPerSecond(300, minimum)
-  expect(useProjectStore.getState().pxPerSecond).toBe(240)
+  setPxPerSecond(900, minimum)
+  expect(useProjectStore.getState().pxPerSecond).toBe(720)
   setPxPerSecond(80)
 })
 

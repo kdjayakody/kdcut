@@ -14,6 +14,7 @@ import {
 } from '../lib/persist'
 import { nextEditPoint } from '../lib/editPoints'
 import { isPreviewRate, type PreviewRate } from '../lib/playback'
+import { maxTimelineZoom } from '../lib/layout'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
@@ -1248,7 +1249,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ saveFailed: !saved })
   },
 
-  setPxPerSecond: (value, minimum = 20) => set({ pxPerSecond: clamp(value, minimum, 240) }),
+  setPxPerSecond: (value, minimum = 20) => set({ pxPerSecond: clamp(value, minimum, maxTimelineZoom()) }),
 
   setBusyLabel: (busyLabel) => set({ busyLabel }),
   setExportProgress: (exportProgress) => set({ exportProgress }),

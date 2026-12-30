@@ -1,6 +1,6 @@
-import { formatTick, rulerTicks } from '../lib/ruler'
+import { formatTick, rulerStepForZoom, rulerTicks } from '../lib/ruler'
 import { clampFades, supportsVisualFade } from '../lib/fade'
-import { pinchZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft } from '../lib/layout'
+import { maxTimelineZoom, pinchZoom, sliderToZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft, zoomToSlider } from '../lib/layout'
 import { clamp } from '../lib/time'
 import { useLayoutMode } from '../lib/useLayoutMode'
 import {
@@ -120,7 +120,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     const el = scrollRef.current
     if (!el) return
     const { pxPerSecond: zoom, playhead } = useProjectStore.getState()
-    const next = clamp(zoom * 1.25 ** steps, minimumZoom, 240)
+    const next = clamp(zoom * 1.25 ** steps, minimumZoom, maxTimelineZoom())
     zoomMode.current = 'manual'
     if (next === zoom) return
 
@@ -185,7 +185,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     return () => el.removeEventListener('wheel', onWheel)
   }, [zoomBy])
 
-  const tickStep = pxPerSecond < 30 ? 5 * Math.ceil(20 / pxPerSecond) : pxPerSecond < 50 ? 2 : 1
+  const tickStep = rulerStepForZoom(pxPerSecond)
   const finishDrag = () => {
     const drag = dragRef.current
     dragRef.current = null
@@ -261,7 +261,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
       )
       const currentZoom = useProjectStore.getState().pxPerSecond
       const minZoom = Math.min(20, 200 / duration, currentZoom)
-      setManualZoom(pinchZoom(pinch.distance, touchDistance(event.touches), pinch.zoom, minZoom, 240), minZoom)
+      setManualZoom(pinchZoom(pinch.distance, touchDistance(event.touches), pinch.zoom, minZoom, maxTimelineZoom()), minZoom)
     }
 
     const onTouchEnd = (event: TouchEvent) => {
@@ -374,18 +374,18 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           id="timeline-zoom"
           name="timeline-zoom"
           className="zoom-range"
-          min={minimumZoom}
-          max={240}
+          min={0}
+          max={1}
           step="any"
-          value={pxPerSecond}
-          onChange={(event) => setManualZoom(Number(event.target.value), minimumZoom)}
+          value={zoomToSlider(pxPerSecond, minimumZoom, maxTimelineZoom())}
+          onChange={(event) => setManualZoom(sliderToZoom(Number(event.target.value), minimumZoom, maxTimelineZoom()), minimumZoom)}
           aria-label="Timeline zoom"
           data-testid="timeline-zoom"
         />
         <button
           type="button"
           className="btn btn-quiet btn-icon zoom-step"
-          disabled={pxPerSecond >= 240}
+          disabled={pxPerSecond >= maxTimelineZoom()}
           data-testid="zoom-in"
           onClick={() => setManualZoom(pxPerSecond * 1.25, minimumZoom)}
           aria-label="Zoom timeline in"
