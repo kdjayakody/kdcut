@@ -1,12 +1,11 @@
 import type { ExportWorkerRequest, ExportWorkerResponse } from '../workers/exportWorker'
 import { exportTimelineWebCodecs, type WebCodecsExportOptions } from './webcodecsExport'
+import { mixTimelineAudio } from './mixTimelineAudio'
 
 let nextId = 1
 
 export function canUseExportWorker(): boolean {
-  // Audio mixing uses OfflineAudioContext, which dedicated workers do not expose,
-  // so the worker export fails and the main thread repeats the whole export.
-  return false
+  return typeof Worker !== 'undefined' && typeof OfflineAudioContext !== 'undefined'
 }
 
 export async function runExportInWorker(
@@ -15,6 +14,18 @@ export async function runExportInWorker(
   if (!canUseExportWorker()) {
     return exportTimelineWebCodecs(options)
   }
+
+  const mixed = await mixTimelineAudio({
+    clips: options.clips,
+    assets: options.assets,
+    tracks: options.tracks,
+    duration: options.duration,
+    startTime: options.startTime,
+    volume: options.volume,
+    muted: options.muted,
+    transitions: options.transitions,
+  })
+  const channels = Array.from({ length: mixed.numberOfChannels }, (_, index) => mixed.getChannelData(index).slice())
 
   const worker = new Worker(new URL('../workers/exportWorker.ts', import.meta.url), { type: 'module' })
   const id = nextId
@@ -60,9 +71,11 @@ export async function runExportInWorker(
           container: options.container,
           videoBitsPerSecond: options.videoBitsPerSecond,
           fileName: options.fileName,
+          background: options.background,
+          mixedAudio: { sampleRate: mixed.sampleRate, channels },
         },
       }
-      worker.postMessage(request)
+      worker.postMessage(request, channels.map((channel) => channel.buffer))
     })
   } finally {
     worker.terminate()

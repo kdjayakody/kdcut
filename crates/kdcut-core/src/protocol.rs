@@ -223,6 +223,13 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("multicamAngle").and_then(Value::as_f64) {
         patch.multicam_angle = Some(v);
     }
+    if let Some(look) = value.get("look") {
+        patch.look = Some(if look.is_null() {
+            None
+        } else {
+            Some(look.clone())
+        });
+    }
     patch
 }
 

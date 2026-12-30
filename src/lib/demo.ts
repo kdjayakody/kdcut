@@ -95,8 +95,11 @@ async function encodeSampleWithWebCodecs(
       timestamp: i * frameDurationUs,
       duration: frameDurationUs,
     })
-    encoder.encode(frame, { keyFrame: i % SAMPLE_FPS === 0 })
-    frame.close()
+    try {
+      encoder.encode(frame, { keyFrame: i % SAMPLE_FPS === 0 })
+    } finally {
+      frame.close()
+    }
     if (encoder.encodeQueueSize > 8) {
       await new Promise((resolve) => {
         encoder.addEventListener('dequeue', resolve, { once: true })

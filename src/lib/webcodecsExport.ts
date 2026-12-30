@@ -24,12 +24,25 @@ export interface WebCodecsExportOptions {
   container: ExportContainer
   videoBitsPerSecond: number
   fileName?: string
+  background?: import('./clipLook').CanvasBackground
+  mixedAudio?: { sampleRate: number; channels: Float32Array[] }
   signal?: AbortSignal
   onProgress: (progress: number) => void
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('Export cancelled')
+}
+
+function audioBufferFromChannels(mixed: { sampleRate: number; channels: Float32Array[] }): AudioBuffer {
+  const length = mixed.channels[0]?.length ?? 1
+  const sampleRate = mixed.sampleRate
+  if (typeof AudioBuffer !== 'undefined') {
+    const buffer = new AudioBuffer({ length, numberOfChannels: Math.max(1, mixed.channels.length), sampleRate })
+    mixed.channels.forEach((channel, index) => buffer.copyToChannel(new Float32Array(channel), index))
+    return buffer
+  }
+  throw new Error('AudioBuffer is not available')
 }
 
 async function loadImageSource(asset: MediaAsset): Promise<FrameSource | null> {
@@ -191,12 +204,15 @@ export async function exportTimelineWebCodecs(
         options.tracks,
         frames,
         images,
-        { transitions: options.transitions, transparent: options.transparent, neighbors },
+        { transitions: options.transitions, transparent: options.transparent, neighbors, background: options.background },
       )
       const timestamp = Math.round((index / frameRate) * 1_000_000)
       const frame = new VideoFrame(canvas as CanvasImageSource, { timestamp, duration: Math.round(1_000_000 / frameRate) })
-      videoEncoder.encode(frame, { keyFrame: index % Math.max(1, Math.round(frameRate * 2)) === 0 })
-      frame.close()
+      try {
+        videoEncoder.encode(frame, { keyFrame: index % Math.max(1, Math.round(frameRate * 2)) === 0 })
+      } finally {
+        frame.close()
+      }
       options.onProgress((index + 1) / frameCount * 0.85)
       if (videoEncoder.encodeQueueSize > 8) await videoEncoder.flush()
     }
@@ -210,16 +226,18 @@ export async function exportTimelineWebCodecs(
   }
 
   throwIfAborted(options.signal)
-  const mixed = await mixTimelineAudio({
-    clips: options.clips,
-    assets: options.assets,
-    tracks: options.tracks,
-    duration: options.duration,
-    startTime: options.startTime,
-    volume: options.volume,
-    muted: options.muted,
-    transitions: options.transitions,
-  })
+  const mixed = options.mixedAudio
+    ? audioBufferFromChannels(options.mixedAudio)
+    : await mixTimelineAudio({
+      clips: options.clips,
+      assets: options.assets,
+      tracks: options.tracks,
+      duration: options.duration,
+      startTime: options.startTime,
+      volume: options.volume,
+      muted: options.muted,
+      transitions: options.transitions,
+    })
   options.onProgress(0.9)
 
   const audioCodec = format.audioCodec

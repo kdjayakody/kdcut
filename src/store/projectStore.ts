@@ -22,6 +22,8 @@ import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
 import { applyEngineCommand, queryEngine } from '../engine/core'
 import { pruneTransitions } from '../lib/transitions'
+import { layoutSlots } from '../lib/layoutPresets'
+import { cloneGrade } from '../lib/clipLook'
 import type { TimelineTransition } from '../types'
 import type { TimelineState } from '../engine/protocol'
 import { mediaRuntime } from '../engine/runtime'
@@ -176,7 +178,7 @@ function editorSnapshot(state: EditorState, label: string): EditorEdit {
 }
 
 function sourceDurationFor(clip: TimelineClip, assets: MediaAsset[]): number | null {
-  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated') return null
+  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated' || clip.kind === 'adjustment') return null
   const asset = clip.assetId ? assets.find((item) => item.id === clip.assetId) : undefined
   return asset?.duration ?? clip.trimOut
 }
@@ -216,6 +218,7 @@ interface EditorState {
   pxPerSecond: number
   zoomMode: 'initial' | 'fit' | 'manual'
   timelineScrollLeft: number
+  background: import('../types').CanvasBackground
   hydrated: boolean
   busyLabel: string | null
   exportProgress: number | null
@@ -263,6 +266,10 @@ interface EditorState {
   updateTransition: (id: string, patch: Partial<TimelineTransition>) => void
   deleteTransition: (id: string) => void
   setClipKeyframes: (clipId: string, keyframes: TimelineClip['keyframes'] | null) => void
+  setBackground: (background: import('../types').CanvasBackground) => void
+  addAdjustmentLayer: () => void
+  applyLayoutPreset: (preset: import('../lib/layoutPresets').LayoutPresetId) => void
+  copyGradeToSelection: () => void
   addRecordedVoiceover: (asset: MediaAsset, start: number) => void
   addTrack: (kind: Track['kind']) => void
   removeTrack: (id: string) => void
@@ -341,6 +348,7 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     pxPerSecond: state.pxPerSecond,
     zoomMode: state.zoomMode === 'fit' ? 'fit' : 'manual',
     timelineScrollLeft: state.timelineScrollLeft,
+    background: state.background,
   }
 }
 
@@ -441,6 +449,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   pxPerSecond: DEFAULT_PX_PER_SECOND,
   zoomMode: 'initial',
   timelineScrollLeft: 0,
+  background: { mode: 'black', color: '#05060a', blur: 0.45 },
   hydrated: false,
   busyLabel: null,
   exportProgress: null,
@@ -1044,6 +1053,94 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       past: appendHistory(state.past, editorSnapshot(state, 'Edit keyframes')),
       future: [],
     }))
+    get().persist()
+  },
+
+  setBackground: (background) => {
+    set((state) => ({
+      background,
+      past: appendHistory(state.past, editorSnapshot(state, 'Canvas background')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  addAdjustmentLayer: () => {
+    const state = get()
+    const track = state.tracks.find((item) => item.kind === 'video') ?? state.tracks[0]
+    if (!track) return
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId: track.id,
+      kind: 'adjustment',
+      name: 'Adjustment',
+      start: state.playhead,
+      duration: 4,
+      trimIn: 0,
+      trimOut: 4,
+      volume: 1,
+      opacity: 1,
+    }
+    const added = applyEngineCommand(engineState(state), { v: 1, type: 'AddClip', clip })
+    if (!added.ok) return
+    set({
+      clips: added.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Add adjustment layer')),
+      future: [],
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+    })
+    get().persist()
+  },
+
+  applyLayoutPreset: (preset) => {
+    const state = get()
+    const selected = state.clips.filter((clip) => state.selectedClipIds.includes(clip.id) && (clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated'))
+    if (selected.length === 0) return
+    const slots = layoutSlots(preset, selected.length, state.width, state.height)
+    let clips = state.clips
+    selected.forEach((clip, index) => {
+      const slot = slots[index]
+      if (!slot) return
+      const applied = applyEngineCommand({ ...engineState(state), clips }, {
+        v: 1,
+        type: 'UpdateClip',
+        clipId: clip.id,
+        patch: { x: slot.x, y: slot.y, scale: slot.scale },
+        sourceDuration: sourceDurationFor(clip, state.assets),
+      })
+      if (applied.ok) clips = applied.timeline.clips
+    })
+    set({
+      clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Apply layout')),
+      future: [],
+    })
+    get().persist()
+  },
+
+  copyGradeToSelection: () => {
+    const state = get()
+    const source = state.clips.find((clip) => clip.id === state.selectedClipId)
+    const grade = source?.look?.grade
+    if (!source || !grade) return
+    let clips = state.clips
+    for (const clip of state.clips) {
+      if (!state.selectedClipIds.includes(clip.id) || clip.id === source.id) continue
+      const applied = applyEngineCommand({ ...engineState(state), clips }, {
+        v: 1,
+        type: 'UpdateClip',
+        clipId: clip.id,
+        patch: { look: { ...clip.look, grade: cloneGrade(grade) } },
+        sourceDuration: sourceDurationFor(clip, state.assets),
+      })
+      if (applied.ok) clips = applied.timeline.clips
+    }
+    set({
+      clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Copy grade')),
+      future: [],
+    })
     get().persist()
   },
 
@@ -1997,7 +2094,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       height: snapshot.height,
       assets,
       clips: snapshot.clips
-        .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text')
+        .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text' || clip.kind === 'adjustment')
         .map((clip) => normalizeClipTimes(clip, normalizeFrameRate(snapshot.frameRate))),
       markers: snapshot.markers ?? [],
       transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
@@ -2013,6 +2110,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         : DEFAULT_PX_PER_SECOND,
       zoomMode: snapshot.zoomMode ?? 'initial',
       timelineScrollLeft: snapshot.timelineScrollLeft ?? 0,
+      background: snapshot.background ?? { mode: 'black', color: '#05060a', blur: 0.45 },
       hydrated: true,
       statusMessage: assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,
     })
@@ -2050,7 +2148,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       width: snapshot.width,
       height: snapshot.height,
       assets,
-      clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
+      clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text' || clip.kind === 'adjustment'),
+      background: snapshot.background ?? get().background,
       markers: snapshot.markers ?? [],
       transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,

@@ -1652,6 +1652,7 @@ input[type="range"]::-moz-range-thumb {
 
 .preview-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 4px 14px;

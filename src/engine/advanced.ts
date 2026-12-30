@@ -68,7 +68,7 @@ function clipLocked(state: TimelineState, clip: TimelineClip): boolean {
 }
 
 function sourceDuration(clip: TimelineClip, source: number | null): number {
-  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated') {
+  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated' || clip.kind === 'adjustment') {
     return Number.POSITIVE_INFINITY
   }
   return source ?? clip.trimOut
