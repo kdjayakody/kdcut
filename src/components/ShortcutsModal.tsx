@@ -27,6 +27,11 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['↑', '↓'], label: 'Jump to previous / next cut or marker' },
   { keys: ['Ctrl/Cmd + Z'], label: 'Undo' },
   { keys: ['Ctrl/Cmd + Shift + Z', 'Ctrl + Y'], label: 'Redo' },
+  { keys: ['B'], label: 'Blade tool: click a clip to split it' },
+  { keys: ['A', 'Esc'], label: 'Return to the select tool' },
+  { keys: ['I', 'O'], label: 'Mark timeline in / out' },
+  { keys: ['Ctrl/Cmd + Alt + C'], label: 'Copy clip attributes' },
+  { keys: ['Ctrl/Cmd + Alt + V'], label: 'Paste clip attributes' },
   { keys: ['?'], label: 'Toggle this shortcuts help modal' },
 ]
 

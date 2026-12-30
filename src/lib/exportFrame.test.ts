@@ -83,7 +83,7 @@ describe('exportCurrentFrame', () => {
     expect(fakeCanvas.height).toBe(1080)
     expect(runtime.sync).toHaveBeenCalledWith([], [], 12.5, false, 1, false, 1, [])
     expect(runtime.waitForFrame).toHaveBeenCalledWith([], [], 12.5)
-    expect(runtime.draw).toHaveBeenCalledWith(fakeCtx, [], [], 12.5, 1920, 1080)
+    expect(runtime.draw).toHaveBeenCalledWith(fakeCtx, [], [], 12.5, 1920, 1080, [])
     expect(png.filename).toBe('Demo-Project-00-00-12-15.png')
     expect(png.blob.type).toBe('image/png')
     expect(calls[0]).toEqual({ type: 'image/png', quality: undefined })

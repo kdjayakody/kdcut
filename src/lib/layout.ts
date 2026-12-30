@@ -58,13 +58,13 @@ export function zoomScrollLeft(
 }
 
 export function trackLabelWidth(mode: LayoutMode): number {
-  if (mode === 'phone') return 78
-  if (mode === 'tablet') return 136
-  return 156
+  if (mode === 'phone') return 92
+  if (mode === 'tablet') return 168
+  return 196
 }
 
 export function trackLabelText(name: string, mode: LayoutMode): string {
-  if (mode !== 'phone') return name
+  if (mode === 'desktop') return name
   return name.trim().split(/\s+/)[0] || name
 }
 

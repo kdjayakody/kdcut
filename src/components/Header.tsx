@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { useProjectStore } from '../store/projectStore'
-import { ASPECT_PRESETS } from '../types'
+import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
 import { Icon } from './Icon'
 
-export function Header({ phone, onShowHistory }: { phone: boolean; onShowHistory?: () => void }) {
+export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boolean; onShowHistory?: () => void; onShowUndoHistory?: () => void }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
@@ -19,6 +19,10 @@ export function Header({ phone, onShowHistory }: { phone: boolean; onShowHistory
   const muted = useProjectStore((state) => state.muted)
   const tracks = useProjectStore((state) => state.tracks)
   const duration = useProjectStore((state) => state.duration)
+  const frameRate = useProjectStore((state) => state.frameRate)
+  const inPoint = useProjectStore((state) => state.inPoint)
+  const outPoint = useProjectStore((state) => state.outPoint)
+  const setFrameRate = useProjectStore((state) => state.setFrameRate)
   const exportProgress = useProjectStore((state) => state.exportProgress)
   const busyLabel = useProjectStore((state) => state.busyLabel)
   const setPlaying = useProjectStore((state) => state.setPlaying)
@@ -97,12 +101,16 @@ export function Header({ phone, onShowHistory }: { phone: boolean; onShowHistory
     setBusyLabel('Exporting locally…')
     setExportProgress(0)
     try {
+      const rangeStart = inPoint ?? 0
+      const rangeEnd = outPoint ?? duration()
       const result = await exportTimeline({
         clips,
         assets,
         width,
         height,
-        duration: duration(),
+        duration: Math.max(0.1, rangeEnd - rangeStart),
+        startTime: rangeStart,
+        frameRate,
         volume,
         muted,
         tracks,
@@ -183,6 +191,25 @@ export function Header({ phone, onShowHistory }: { phone: boolean; onShowHistory
             </option>
           ))}
         </select>
+        <select
+          id="project-fps"
+          name="project-fps"
+          className="preset-select"
+          data-testid="project-fps"
+          aria-label="Project frame rate"
+          value={String(frameRate)}
+          disabled={exporting}
+          onChange={(event) => setFrameRate(Number(event.target.value))}
+        >
+          {PROJECT_FRAME_RATES.map((rate) => (
+            <option key={rate} value={rate}>{rate} fps</option>
+          ))}
+        </select>
+        {onShowUndoHistory ? (
+          <button type="button" className="btn btn-quiet" data-testid="undo-history" onClick={onShowUndoHistory}>
+            Edits
+          </button>
+        ) : null}
         {onShowHistory ? (
           <button type="button" className="btn btn-quiet" data-testid="version-history" onClick={onShowHistory}>
             History

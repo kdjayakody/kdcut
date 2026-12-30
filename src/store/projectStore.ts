@@ -15,6 +15,8 @@ import {
 import { nextEditPoint } from '../lib/editPoints'
 import { isPreviewRate, type PreviewRate } from '../lib/playback'
 import { DEFAULT_PX_PER_SECOND, maxTimelineZoom } from '../lib/layout'
+import { copyClipAttributes, type ClipAttributes } from '../lib/clipAttrs'
+import { normalizeClipTimes, normalizeFrameRate, snapToFrame } from '../lib/frames'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
@@ -22,6 +24,8 @@ import { applyEngineCommand, queryEngine } from '../engine/core'
 import type { TimelineState } from '../engine/protocol'
 import { mediaRuntime } from '../engine/runtime'
 import {
+  DEFAULT_FRAME_RATE,
+  DEFAULT_FREEZE_DURATION,
   DEFAULT_IMAGE_DURATION,
   MIN_CLIP_DURATION,
   PROJECT_HEIGHT,
@@ -68,11 +72,23 @@ function cloneClips(clips: TimelineClip[]): TimelineClip[] {
 type MarkerEdit = { markers: TimelineMarker[]; session?: symbol }
 type SplitEdit = { clips: TimelineClip[]; fromId: string; toId: string }
 type TrackEdit = { tracks: Track[] }
-type HistoryEntry = SplitEdit | TimelineClip[] | { width: number; height: number } | MarkerEdit | TrackEdit
+type EditorEdit = {
+  kind: 'editor'
+  label: string
+  clips: TimelineClip[]
+  tracks: Track[]
+  markers: TimelineMarker[]
+  playhead: number
+  frameRate: number
+  inPoint: number | null
+  outPoint: number | null
+  ripple: boolean
+}
+type HistoryEntry = SplitEdit | TimelineClip[] | { width: number; height: number } | MarkerEdit | TrackEdit | EditorEdit
 
 function recordMarkers(state: EditorState, session?: symbol) {
   const last = state.past[state.past.length - 1]
-  const grouped = session && last && 'markers' in last && last.session === session
+  const grouped = Boolean(session && last && 'markers' in last && !('kind' in last) && last.session === session)
   return {
     past: grouped ? state.past : appendHistory(state.past, { markers: state.markers, session }),
     future: [],
@@ -123,12 +139,33 @@ function engineState(state: {
   tracks: Track[]
   markers: TimelineMarker[]
   playhead: number
+  frameRate?: number
+  inPoint?: number | null
+  outPoint?: number | null
 }): TimelineState {
   return {
     clips: state.clips,
     tracks: state.tracks,
     markers: state.markers,
     playhead: state.playhead,
+    frameRate: state.frameRate,
+    inPoint: state.inPoint,
+    outPoint: state.outPoint,
+  }
+}
+
+function editorSnapshot(state: EditorState, label: string): EditorEdit {
+  return {
+    kind: 'editor',
+    label,
+    clips: cloneClips(state.clips),
+    tracks: state.tracks.map((track) => ({ ...track })),
+    markers: state.markers.map((marker) => ({ ...marker })),
+    playhead: state.playhead,
+    frameRate: state.frameRate,
+    inPoint: state.inPoint,
+    outPoint: state.outPoint,
+    ripple: state.ripple,
   }
 }
 
@@ -147,6 +184,16 @@ interface EditorState {
   clips: TimelineClip[]
   clipboard: TimelineClip[]
   markers: TimelineMarker[]
+  frameRate: number
+  inPoint: number | null
+  outPoint: number | null
+  ripple: boolean
+  selectedTrackId: string | null
+  tool: 'select' | 'blade' | 'slip' | 'slide' | 'roll'
+  attributeClipboard: ClipAttributes | null
+  sourceAssetId: string | null
+  sourceIn: number
+  sourceOut: number | null
   past: HistoryEntry[]
   future: HistoryEntry[]
   selectedClipId: string | null
@@ -202,6 +249,37 @@ interface EditorState {
   setClipLabelColor: (hex: string | null) => void
   toggleTrackMute: (id: string) => void
   toggleTrackSolo: (id: string, exclusive?: boolean) => void
+  toggleTrackLock: (id: string) => void
+  toggleTrackHide: (id: string) => void
+  addTrack: (kind: Track['kind']) => void
+  removeTrack: (id: string) => void
+  reorderTracks: (trackIds: string[]) => void
+  selectTrack: (id: string | null) => void
+  setRipple: (ripple: boolean) => void
+  setTool: (tool: EditorState['tool']) => void
+  setFrameRate: (frameRate: number) => void
+  markIn: () => void
+  markOut: () => void
+  clearInOut: () => void
+  setInOut: (inPoint: number | null, outPoint: number | null) => void
+  rippleDeleteSelected: () => void
+  closeGap: (trackId: string, time: number) => void
+  splitClipAt: (clipId: string, time: number, allTracks?: boolean) => void
+  slipClip: (id: string, delta: number) => void
+  slideClip: (id: string, start: number) => void
+  rollTrim: (leftClipId: string, rightClipId: string, time: number) => void
+  detachAudio: (clipId?: string) => void
+  restoreAudio: (clipId?: string) => void
+  linkSelected: () => void
+  unlinkSelected: () => void
+  copyAttributes: () => void
+  pasteAttributes: () => void
+  reverseSelected: () => void
+  freezeFrame: (image: { asset: MediaAsset; duration?: number }) => void
+  insertAsset: (assetId: string, mode: 'insert' | 'overwrite' | 'append') => void
+  setSourceMarks: (assetId: string, sourceIn: number, sourceOut: number | null) => void
+  jumpHistory: (index: number) => void
+  historyEntries: () => Array<{ index: number; label: string; current: boolean }>
   splitSelected: () => void
   deleteSelected: () => void
   copySelected: () => void
@@ -234,6 +312,10 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     clips: state.clips,
     tracks: state.tracks,
     markers: state.markers,
+    frameRate: state.frameRate,
+    inPoint: state.inPoint,
+    outPoint: state.outPoint,
+    ripple: state.ripple,
     pxPerSecond: state.pxPerSecond,
     zoomMode: state.zoomMode === 'fit' ? 'fit' : 'manual',
     timelineScrollLeft: state.timelineScrollLeft,
@@ -242,6 +324,20 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
 
 function serializeHistoryEntry(entry: HistoryEntry): SavedHistoryEntry {
   if (Array.isArray(entry)) return cloneClips(entry)
+  if ('kind' in entry && entry.kind === 'editor') {
+    return {
+      kind: 'editor',
+      label: entry.label,
+      clips: cloneClips(entry.clips),
+      tracks: entry.tracks.map((track) => ({ ...track })),
+      markers: entry.markers.map((marker) => ({ ...marker })),
+      playhead: entry.playhead,
+      frameRate: entry.frameRate,
+      inPoint: entry.inPoint,
+      outPoint: entry.outPoint,
+      ripple: entry.ripple,
+    }
+  }
   if ('markers' in entry) return { markers: entry.markers.map((marker) => ({ ...marker })) }
   if ('fromId' in entry) {
     return { clips: cloneClips(entry.clips), fromId: entry.fromId, toId: entry.toId }
@@ -296,6 +392,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   clips: [],
   clipboard: [],
   markers: [],
+  frameRate: DEFAULT_FRAME_RATE,
+  inPoint: null,
+  outPoint: null,
+  ripple: true,
+  selectedTrackId: VIDEO_TRACK_ID,
+  tool: 'select',
+  attributeClipboard: null,
+  sourceAssetId: null,
+  sourceIn: 0,
+  sourceOut: null,
   past: [],
   future: [],
   selectedClipId: null,
@@ -384,11 +490,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
   stepFrame: (frames) => {
     const { playhead, seekLimit } = get()
-    const frameDuration = 1 / 30
+    const frameDuration = 1 / get().frameRate
     set({
       playing: false,
       playbackRate: 1,
-      playhead: clamp(playhead + frames * frameDuration, 0, seekLimit()),
+      playhead: clamp(snapToFrame(playhead + frames * frameDuration, get().frameRate), 0, seekLimit()),
     })
   },
 
@@ -444,7 +550,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         return
       }
     }
-    set({ selectedClipId: id, selectedClipIds: [id], selectedMarkerId: null })
+    const linked = clips.find((clip) => clip.id === id)?.linkGroupId
+    const ids = linked ? clips.filter((clip) => clip.linkGroupId === linked).map((clip) => clip.id) : [id]
+    set({ selectedClipId: id, selectedClipIds: ids, selectedMarkerId: null })
   },
 
   selectClips: (ids) => {
@@ -594,7 +702,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   addAssetToTimeline: (assetId) => {
     const asset = get().assets.find((item) => item.id === assetId)
     if (!asset) return
-    const trackId = asset.kind === 'audio' ? AUDIO_TRACK_ID : VIDEO_TRACK_ID
+    const selected = get().tracks.find((track) => track.id === get().selectedTrackId)
+    const fallback = asset.kind === 'audio' ? AUDIO_TRACK_ID : VIDEO_TRACK_ID
+    const trackId = selected && ((asset.kind === 'audio' && selected.kind === 'audio') || (asset.kind !== 'audio' && selected.kind === 'video'))
+      ? selected.id
+      : fallback
     const start = nextStartOnTrack(get().clips, trackId)
     const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : asset.duration
     const clip: TimelineClip = {
@@ -725,15 +837,26 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   moveClip: (id, start) => {
-    const { markers, pxPerSecond } = get()
+    const { markers, pxPerSecond, clips } = get()
     const snapped = snapToMarkerTime(start, markers, pxPerSecond)
+    const clip = clips.find((item) => item.id === id)
+    const linked = clip?.linkGroupId
+      ? clips.filter((item) => item.linkGroupId === clip.linkGroupId)
+      : clip ? [clip] : []
+    const delta = clip ? snapped - clip.start : 0
     set((state) => {
-      const moved = applyEngineCommand(engineState(state), {
-        v: 1,
-        type: 'MoveClip',
-        clipId: id,
-        start: Math.max(0, snapped),
-      })
+      const moved = linked.length > 1
+        ? applyEngineCommand(engineState(state), {
+            v: 1,
+            type: 'MoveClips',
+            updates: linked.map((item) => ({ id: item.id, start: Math.max(0, item.start + delta) })),
+          })
+        : applyEngineCommand(engineState(state), {
+            v: 1,
+            type: 'MoveClip',
+            clipId: id,
+            start: Math.max(0, snapped),
+          })
       return moved.ok ? applyClipEdit(state, moved.timeline.clips) : state
     })
   },
@@ -753,7 +876,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       if (!clip) return state
       const trimmed = applyEngineCommand(engineState(state), {
         v: 1,
-        type: 'TrimClip',
+        type: state.ripple ? 'RippleTrim' : 'TrimClip',
         clipId: id,
         edge,
         time: snappedTime,
@@ -801,6 +924,443 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       future: [],
     })
     get().persist()
+  },
+
+  toggleTrackLock: (id) => {
+    const track = get().tracks.find((item) => item.id === id)
+    if (!track) return
+    const updated = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'UpdateTrack', trackId: id, patch: { locked: !track.locked },
+    })
+    if (!updated.ok) return
+    set((state) => ({
+      tracks: updated.timeline.tracks,
+      past: appendHistory(state.past, editorSnapshot(state, track.locked ? 'Unlock track' : 'Lock track')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  toggleTrackHide: (id) => {
+    const track = get().tracks.find((item) => item.id === id)
+    if (!track) return
+    const updated = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'UpdateTrack', trackId: id, patch: { hidden: !track.hidden },
+    })
+    if (!updated.ok) return
+    set((state) => ({
+      tracks: updated.timeline.tracks,
+      past: appendHistory(state.past, editorSnapshot(state, track.hidden ? 'Show track' : 'Hide track')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  addTrack: (kind) => {
+    const count = get().tracks.filter((track) => track.kind === kind).length + 1
+    const name = kind === 'video' ? `V${count}  Video / Image` : kind === 'text' ? `T${count}  Text Overlay` : `A${count}  Audio`
+    const track: Track = { id: createId('track'), kind, name }
+    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'AddTrack', track })
+    if (!added.ok) {
+      set({ statusMessage: added.error })
+      return
+    }
+    set((state) => ({
+      tracks: added.timeline.tracks,
+      selectedTrackId: track.id,
+      past: appendHistory(state.past, editorSnapshot(state, `Add ${name}`)),
+      future: [],
+      statusMessage: added.message,
+    }))
+    get().persist()
+  },
+
+  removeTrack: (id) => {
+    const removed = applyEngineCommand(engineState(get()), { v: 1, type: 'RemoveTrack', trackId: id })
+    if (!removed.ok) {
+      set({ statusMessage: removed.error })
+      return
+    }
+    set((state) => ({
+      tracks: removed.timeline.tracks,
+      selectedTrackId: state.selectedTrackId === id ? removed.timeline.tracks[0]?.id ?? null : state.selectedTrackId,
+      past: appendHistory(state.past, editorSnapshot(state, 'Remove track')),
+      future: [],
+      statusMessage: removed.message,
+    }))
+    get().persist()
+  },
+
+  reorderTracks: (trackIds) => {
+    const moved = applyEngineCommand(engineState(get()), { v: 1, type: 'ReorderTracks', trackIds })
+    if (!moved.ok) return
+    set((state) => ({
+      tracks: moved.timeline.tracks,
+      past: appendHistory(state.past, editorSnapshot(state, 'Reorder tracks')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  selectTrack: (id) => set({ selectedTrackId: id }),
+  setRipple: (ripple) => set({ ripple }),
+  setTool: (tool) => set({ tool }),
+
+  setFrameRate: (frameRate) => {
+    const updated = applyEngineCommand(engineState(get()), { v: 1, type: 'SetFrameRate', frameRate })
+    if (!updated.ok) return
+    set((state) => ({
+      clips: updated.timeline.clips,
+      playhead: updated.timeline.playhead,
+      frameRate: updated.timeline.frameRate ?? state.frameRate,
+      inPoint: updated.timeline.inPoint ?? null,
+      outPoint: updated.timeline.outPoint ?? null,
+      past: appendHistory(state.past, editorSnapshot(state, 'Change frame rate')),
+      future: [],
+      statusMessage: updated.message,
+    }))
+    get().persist()
+  },
+
+  markIn: () => get().setInOut(get().playhead, get().outPoint),
+  markOut: () => get().setInOut(get().inPoint, get().playhead),
+  clearInOut: () => {
+    const cleared = applyEngineCommand(engineState(get()), { v: 1, type: 'ClearInOut' })
+    if (!cleared.ok) return
+    set((state) => ({
+      inPoint: null,
+      outPoint: null,
+      past: appendHistory(state.past, editorSnapshot(state, 'Clear in/out')),
+      future: [],
+    }))
+    get().persist()
+  },
+  setInOut: (inPoint, outPoint) => {
+    const updated = applyEngineCommand(engineState(get()), { v: 1, type: 'SetInOut', inPoint, outPoint })
+    if (!updated.ok) {
+      set({ statusMessage: updated.error })
+      return
+    }
+    set((state) => ({
+      inPoint: updated.timeline.inPoint ?? null,
+      outPoint: updated.timeline.outPoint ?? null,
+      past: appendHistory(state.past, editorSnapshot(state, 'Set in/out')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  rippleDeleteSelected: () => {
+    const ids = get().selectedClipIds.length ? get().selectedClipIds : get().selectedClipId ? [get().selectedClipId!] : []
+    if (ids.length === 0) return
+    const deleted = applyEngineCommand(engineState(get()), { v: 1, type: 'RippleDelete', ids })
+    if (!deleted.ok) {
+      set({ statusMessage: deleted.error })
+      return
+    }
+    set((state) => ({
+      ...applyClipEdit(state, deleted.timeline.clips),
+      past: appendHistory(state.past, editorSnapshot(state, 'Ripple delete')),
+      future: [],
+      selectedClipId: null,
+      selectedClipIds: [],
+    }))
+    get().persist()
+  },
+
+  closeGap: (trackId, time) => {
+    const closed = applyEngineCommand(engineState(get()), { v: 1, type: 'CloseGap', trackId, time })
+    if (!closed.ok) {
+      set({ statusMessage: closed.error })
+      return
+    }
+    set((state) => ({
+      clips: closed.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Close gap')),
+      future: [],
+      statusMessage: closed.message,
+    }))
+    get().persist()
+  },
+
+  splitClipAt: (clipId, time, allTracks = false) => {
+    const targets = allTracks
+      ? get().clips.filter((clip) => time > clip.start && time < clip.start + clip.duration)
+      : get().clips.filter((clip) => clip.id === clipId)
+    if (targets.length === 0) return
+    let clips = get().clips
+    const before = editorSnapshot(get(), allTracks ? 'Split all tracks' : 'Blade split')
+    for (const clip of targets) {
+      const rightId = createId('clip')
+      const split = applyEngineCommand({ ...engineState(get()), clips }, {
+        v: 1, type: 'SplitClip', clipId: clip.id, playhead: time, newClipId: rightId,
+      })
+      if (!split.ok) {
+        set({ statusMessage: split.error })
+        return
+      }
+      clips = split.timeline.clips
+    }
+    set({
+      clips,
+      past: appendHistory(get().past, before),
+      future: [],
+      selectedClipId: targets[0]?.id ?? null,
+      selectedClipIds: targets.map((clip) => clip.id),
+      statusMessage: 'Clip split',
+    })
+    get().persist()
+  },
+
+  slipClip: (id, delta) => {
+    const clip = get().clips.find((item) => item.id === id)
+    if (!clip) return
+    const slipped = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'SlipClip', clipId: id, delta, sourceDuration: sourceDurationFor(clip, get().assets),
+    })
+    if (slipped.ok) set({ clips: slipped.timeline.clips })
+  },
+
+  slideClip: (id, start) => {
+    const sourceDurations: Record<string, number | null> = {}
+    for (const clip of get().clips) sourceDurations[clip.id] = sourceDurationFor(clip, get().assets)
+    const slid = applyEngineCommand(engineState(get()), { v: 1, type: 'SlideClip', clipId: id, start, sourceDurations })
+    if (!slid.ok) {
+      set({ statusMessage: slid.error })
+      return
+    }
+    set({ clips: slid.timeline.clips })
+  },
+
+  rollTrim: (leftClipId, rightClipId, time) => {
+    const sourceDurations: Record<string, number | null> = {}
+    for (const clip of get().clips) sourceDurations[clip.id] = sourceDurationFor(clip, get().assets)
+    const rolled = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'RollTrim', leftClipId, rightClipId, time, sourceDurations,
+    })
+    if (!rolled.ok) {
+      set({ statusMessage: rolled.error })
+      return
+    }
+    set({ clips: rolled.timeline.clips })
+  },
+
+  detachAudio: (clipId) => {
+    const id = clipId ?? get().selectedClipId
+    const clip = get().clips.find((item) => item.id === id)
+    if (!clip) return
+    const audioTrack = get().tracks.find((track) => track.kind === 'audio')
+    if (!audioTrack) return
+    const audioClip: TimelineClip = {
+      ...clip,
+      id: createId('clip'),
+      trackId: audioTrack.id,
+      kind: 'audio',
+      name: `${clip.name} audio`,
+      opacity: 1,
+    }
+    const detached = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'DetachAudio', clipId: clip.id, audioClip, linkGroupId: createId('link'),
+    })
+    if (!detached.ok) {
+      set({ statusMessage: detached.error })
+      return
+    }
+    set((state) => ({
+      clips: detached.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Detach audio')),
+      future: [],
+      statusMessage: detached.message,
+    }))
+    get().persist()
+  },
+
+  restoreAudio: (clipId) => {
+    const id = clipId ?? get().selectedClipId
+    if (!id) return
+    const restored = applyEngineCommand(engineState(get()), { v: 1, type: 'RestoreAudio', clipId: id })
+    if (!restored.ok) {
+      set({ statusMessage: restored.error })
+      return
+    }
+    set((state) => ({
+      clips: restored.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Restore audio')),
+      future: [],
+      statusMessage: restored.message,
+    }))
+    get().persist()
+  },
+
+  linkSelected: () => {
+    const ids = get().selectedClipIds
+    const linked = applyEngineCommand(engineState(get()), { v: 1, type: 'LinkClips', ids, linkGroupId: createId('link') })
+    if (!linked.ok) {
+      set({ statusMessage: linked.error })
+      return
+    }
+    set((state) => ({
+      clips: linked.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Link clips')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  unlinkSelected: () => {
+    const ids = get().selectedClipIds.length ? get().selectedClipIds : get().selectedClipId ? [get().selectedClipId!] : []
+    const unlinked = applyEngineCommand(engineState(get()), { v: 1, type: 'UnlinkClips', ids })
+    if (!unlinked.ok) return
+    set((state) => ({
+      clips: unlinked.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Unlink clips')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  copyAttributes: () => {
+    const clip = get().clips.find((item) => item.id === get().selectedClipId)
+    if (!clip) return
+    set({ attributeClipboard: copyClipAttributes(clip), statusMessage: 'Copied clip attributes' })
+  },
+
+  pasteAttributes: () => {
+    const attrs = get().attributeClipboard
+    if (!attrs) return
+    const ids = get().selectedClipIds.length ? get().selectedClipIds : get().selectedClipId ? [get().selectedClipId!] : []
+    const pasted = applyEngineCommand(engineState(get()), { v: 1, type: 'PasteAttributes', ids, attributes: attrs })
+    if (!pasted.ok) {
+      set({ statusMessage: pasted.error })
+      return
+    }
+    set((state) => ({
+      clips: pasted.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Paste attributes')),
+      future: [],
+      statusMessage: pasted.message,
+    }))
+    get().persist()
+  },
+
+  reverseSelected: () => {
+    const clip = get().clips.find((item) => item.id === get().selectedClipId)
+    if (!clip) return
+    const reversed = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'ReverseClip', clipId: clip.id, reversed: !clip.reversed,
+    })
+    if (!reversed.ok) {
+      set({ statusMessage: reversed.error })
+      return
+    }
+    set((state) => ({
+      clips: reversed.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, clip.reversed ? 'Play forward' : 'Reverse clip')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  freezeFrame: ({ asset, duration }) => {
+    const trackId = get().tracks.find((track) => track.kind === 'video')?.id ?? VIDEO_TRACK_ID
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId,
+      assetId: asset.id,
+      kind: 'image',
+      name: asset.name,
+      start: get().playhead,
+      duration: duration ?? DEFAULT_FREEZE_DURATION,
+      trimIn: 0,
+      trimOut: duration ?? DEFAULT_FREEZE_DURATION,
+      volume: 1,
+      opacity: 1,
+    }
+    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'InsertClip', clip })
+    if (!added.ok) {
+      set({ statusMessage: added.error })
+      return
+    }
+    set((state) => ({
+      assets: [...state.assets, asset],
+      clips: added.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Freeze frame')),
+      future: [],
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+      statusMessage: 'Inserted freeze frame',
+    }))
+    get().persist()
+  },
+
+  insertAsset: (assetId, mode) => {
+    const asset = get().assets.find((item) => item.id === assetId)
+    if (!asset) return
+    const selected = get().tracks.find((track) => track.id === get().selectedTrackId)
+    const trackId = selected && ((asset.kind === 'audio' && selected.kind === 'audio') || (asset.kind !== 'audio' && selected.kind === 'video'))
+      ? selected.id
+      : asset.kind === 'audio' ? AUDIO_TRACK_ID : VIDEO_TRACK_ID
+    const sourceIn = get().sourceAssetId === assetId ? get().sourceIn : 0
+    const sourceOut = get().sourceAssetId === assetId && get().sourceOut != null ? get().sourceOut! : asset.duration
+    const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : Math.max(MIN_CLIP_DURATION, sourceOut - sourceIn)
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId,
+      assetId: asset.id,
+      kind: asset.kind,
+      name: asset.name,
+      start: mode === 'append' ? 0 : get().playhead,
+      duration,
+      trimIn: asset.kind === 'image' ? 0 : sourceIn,
+      trimOut: asset.kind === 'image' ? duration : sourceIn + duration,
+      volume: 1,
+      opacity: 1,
+    }
+    const command = mode === 'insert'
+      ? { v: 1 as const, type: 'InsertClip' as const, clip }
+      : mode === 'overwrite'
+        ? { v: 1 as const, type: 'OverwriteClip' as const, clip, newClipIds: [createId('clip'), createId('clip')] }
+        : { v: 1 as const, type: 'AppendClip' as const, clip }
+    const applied = applyEngineCommand(engineState(get()), command)
+    if (!applied.ok) {
+      set({ statusMessage: applied.error })
+      return
+    }
+    set((state) => ({
+      clips: applied.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, mode === 'insert' ? 'Insert clip' : mode === 'overwrite' ? 'Overwrite clip' : 'Append clip')),
+      future: [],
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+      statusMessage: applied.message,
+    }))
+    get().persist()
+  },
+
+  setSourceMarks: (assetId, sourceIn, sourceOut) => set({ sourceAssetId: assetId, sourceIn, sourceOut }),
+
+  jumpHistory: (index) => {
+    const { past } = get()
+    if (index < 0 || index > past.length) return
+    const steps = past.length - index
+    for (let i = 0; i < steps; i += 1) get().undo()
+  },
+
+  historyEntries: () => {
+    const { past, future } = get()
+    const labelFor = (entry: HistoryEntry) => {
+      if ('kind' in entry && entry.kind === 'editor') return entry.label
+      if (Array.isArray(entry)) return 'Edit clips'
+      if ('fromId' in entry) return 'Split clip'
+      if ('markers' in entry) return 'Edit markers'
+      if ('tracks' in entry) return 'Track mix'
+      return 'Resize canvas'
+    }
+    return [
+      ...past.map((entry, index) => ({ index, label: labelFor(entry), current: false })),
+      { index: past.length, label: 'Current', current: true },
+      ...future.map((entry, offset) => ({ index: past.length + offset + 1, label: labelFor(entry), current: false })),
+    ]
   },
 
   setClipLabelColor: (hex) => {
@@ -865,6 +1425,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   deleteSelected: () => {
+    if (get().ripple) {
+      get().rippleDeleteSelected()
+      return
+    }
     const { selectedClipId, selectedClipIds } = get()
     const ids = new Set(
       selectedClipIds.length > 0 ? selectedClipIds : selectedClipId ? [selectedClipId] : [],
@@ -969,6 +1533,25 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (past.length === 0) return
     const previous = past[past.length - 1]
     const nextPast = past.slice(0, -1)
+    if ('kind' in previous && previous.kind === 'editor') {
+      const current = editorSnapshot(get(), previous.label)
+      set({
+        clips: cloneClips(previous.clips),
+        tracks: previous.tracks.map((track) => ({ ...track })),
+        markers: previous.markers.map((marker) => ({ ...marker })),
+        playhead: previous.playhead,
+        frameRate: previous.frameRate,
+        inPoint: previous.inPoint,
+        outPoint: previous.outPoint,
+        ripple: previous.ripple,
+        past: nextPast, future: [current, ...get().future].slice(0, MAX_HISTORY),
+        selectedClipId: previous.clips.some((clip) => clip.id === get().selectedClipId) ? get().selectedClipId : previous.clips[0]?.id ?? null,
+        selectedClipIds: previous.clips.some((clip) => clip.id === get().selectedClipId) && get().selectedClipId ? [get().selectedClipId!] : previous.clips[0] ? [previous.clips[0].id] : [],
+        statusMessage: `Undid ${previous.label}`,
+      })
+      get().persist()
+      return
+    }
     if ('fromId' in previous) {
       set((state) => ({
         ...restoreSplit(state, previous),
@@ -1027,6 +1610,25 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { future, clips, selectedClipId } = get()
     if (future.length === 0) return
     const [next, ...rest] = future
+    if ('kind' in next && next.kind === 'editor') {
+      const current = editorSnapshot(get(), next.label)
+      set({
+        clips: cloneClips(next.clips),
+        tracks: next.tracks.map((track) => ({ ...track })),
+        markers: next.markers.map((marker) => ({ ...marker })),
+        playhead: next.playhead,
+        frameRate: next.frameRate,
+        inPoint: next.inPoint,
+        outPoint: next.outPoint,
+        ripple: next.ripple,
+        past: appendHistory(get().past, current), future: rest,
+        selectedClipId: next.clips.some((clip) => clip.id === get().selectedClipId) ? get().selectedClipId : null,
+        selectedClipIds: next.clips.some((clip) => clip.id === get().selectedClipId) && get().selectedClipId ? [get().selectedClipId!] : [],
+        statusMessage: `Redid ${next.label}`,
+      })
+      get().persist()
+      return
+    }
     if ('fromId' in next) {
       set((state) => ({
         ...restoreSplit(state, next),
@@ -1247,9 +1849,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       width: snapshot.width,
       height: snapshot.height,
       assets,
-      clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
+      clips: snapshot.clips
+        .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text')
+        .map((clip) => normalizeClipTimes(clip, normalizeFrameRate(snapshot.frameRate))),
       markers: snapshot.markers ?? [],
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
+      frameRate: normalizeFrameRate(snapshot.frameRate),
+      inPoint: snapshot.inPoint ?? null,
+      outPoint: snapshot.outPoint ?? null,
+      ripple: snapshot.ripple ?? true,
       past: history?.past ?? [],
       future: history?.future ?? [],
       pxPerSecond: snapshot.pxPerSecond
@@ -1282,6 +1890,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
       markers: snapshot.markers ?? [],
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
+      frameRate: normalizeFrameRate(snapshot.frameRate),
+      inPoint: snapshot.inPoint ?? null,
+      outPoint: snapshot.outPoint ?? null,
+      ripple: snapshot.ripple ?? true,
       pxPerSecond: snapshot.pxPerSecond ?? get().pxPerSecond,
       zoomMode: snapshot.zoomMode ?? get().zoomMode,
       selectedClipId: null,

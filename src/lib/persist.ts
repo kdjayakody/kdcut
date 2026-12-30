@@ -13,6 +13,18 @@ export type SavedHistoryEntry =
   | { markers: TimelineMarker[] }
   | { clips: TimelineClip[]; fromId: string; toId: string }
   | { tracks: Track[] }
+  | {
+      kind: 'editor'
+      label: string
+      clips: TimelineClip[]
+      tracks: Track[]
+      markers: TimelineMarker[]
+      playhead: number
+      frameRate: number
+      inPoint: number | null
+      outPoint: number | null
+      ripple: boolean
+    }
 
 export interface SavedProjectHistory {
   version: 1
@@ -56,6 +68,10 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
       parsed.pxPerSecond = Number.isFinite(zoom) && zoom > 0 ? zoom : undefined
     }
     if (parsed.zoomMode !== 'fit' && parsed.zoomMode !== 'manual') delete parsed.zoomMode
+    if (parsed.frameRate !== undefined && (typeof parsed.frameRate !== 'number' || !Number.isFinite(parsed.frameRate))) {
+      delete parsed.frameRate
+    }
+    if (parsed.ripple !== undefined) parsed.ripple = Boolean(parsed.ripple)
     if (parsed.timelineScrollLeft !== undefined) {
       const left = typeof parsed.timelineScrollLeft === 'string'
         ? Number(parsed.timelineScrollLeft)
@@ -169,6 +185,22 @@ function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHisto
       return { clips, fromId: '', toId: '' }
     }
     return { clips, fromId: value.fromId, toId: value.toId }
+  }
+  if (value.kind === 'editor') {
+    const clips = sanitizeClips(value.clips, assetIds)
+    if (!clips || !Array.isArray(value.tracks) || !Array.isArray(value.markers)) return null
+    return {
+      kind: 'editor',
+      label: typeof value.label === 'string' ? value.label : 'Edit',
+      clips,
+      tracks: value.tracks as Track[],
+      markers: (value.markers as TimelineMarker[]).filter((marker) => typeof marker?.id === 'string'),
+      playhead: typeof value.playhead === 'number' ? value.playhead : 0,
+      frameRate: typeof value.frameRate === 'number' ? value.frameRate : 30,
+      inPoint: typeof value.inPoint === 'number' ? value.inPoint : null,
+      outPoint: typeof value.outPoint === 'number' ? value.outPoint : null,
+      ripple: value.ripple !== false,
+    }
   }
   if (Array.isArray(value.tracks) && value.clips === undefined && value.markers === undefined) {
     const tracks: Track[] = []

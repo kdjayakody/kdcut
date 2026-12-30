@@ -5,13 +5,16 @@ import { clamp } from '../lib/time'
 import { useLayoutMode } from '../lib/useLayoutMode'
 import {
   useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
-  type PointerEvent as ReactPointerEvent, type Ref,
+  type Ref,
 } from 'react'
 import { labelTextColor } from '../lib/labels'
+import { createId } from '../lib/ids'
+import { saveMediaBlob } from '../lib/idb'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip, TrackKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { Range } from './Range'
+import { ClipContextMenu } from './ClipContextMenu'
 
 const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
 
@@ -55,6 +58,36 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const persist = useProjectStore((state) => state.persist)
   const toggleTrackMute = useProjectStore((state) => state.toggleTrackMute)
   const toggleTrackSolo = useProjectStore((state) => state.toggleTrackSolo)
+  const toggleTrackLock = useProjectStore((state) => state.toggleTrackLock)
+  const toggleTrackHide = useProjectStore((state) => state.toggleTrackHide)
+  const addTrack = useProjectStore((state) => state.addTrack)
+  const removeTrack = useProjectStore((state) => state.removeTrack)
+  const selectTrack = useProjectStore((state) => state.selectTrack)
+  const selectedTrackId = useProjectStore((state) => state.selectedTrackId)
+  const ripple = useProjectStore((state) => state.ripple)
+  const setRipple = useProjectStore((state) => state.setRipple)
+  const tool = useProjectStore((state) => state.tool)
+  const setTool = useProjectStore((state) => state.setTool)
+  const markIn = useProjectStore((state) => state.markIn)
+  const markOut = useProjectStore((state) => state.markOut)
+  const clearInOut = useProjectStore((state) => state.clearInOut)
+  const inPoint = useProjectStore((state) => state.inPoint)
+  const outPoint = useProjectStore((state) => state.outPoint)
+  const closeGap = useProjectStore((state) => state.closeGap)
+  const splitClipAt = useProjectStore((state) => state.splitClipAt)
+  const slipClip = useProjectStore((state) => state.slipClip)
+  const slideClip = useProjectStore((state) => state.slideClip)
+  const rollTrim = useProjectStore((state) => state.rollTrim)
+  const copySelected = useProjectStore((state) => state.copySelected)
+  const duplicateSelected = useProjectStore((state) => state.duplicateSelected)
+  const detachAudio = useProjectStore((state) => state.detachAudio)
+  const restoreAudio = useProjectStore((state) => state.restoreAudio)
+  const linkSelected = useProjectStore((state) => state.linkSelected)
+  const unlinkSelected = useProjectStore((state) => state.unlinkSelected)
+  const copyAttributes = useProjectStore((state) => state.copyAttributes)
+  const pasteAttributes = useProjectStore((state) => state.pasteAttributes)
+  const reverseSelected = useProjectStore((state) => state.reverseSelected)
+  const freezeFrame = useProjectStore((state) => state.freezeFrame)
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
@@ -83,7 +116,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   } | null>(null)
   const dragRef = useRef<{
     clipId: string
-    mode: 'move' | 'start' | 'end' | 'fade-in' | 'fade-out'
+    mode: 'move' | 'start' | 'end' | 'fade-in' | 'fade-out' | 'slip' | 'slide' | 'roll'
     originX: number
     originStart: number
     originEnd: number
@@ -93,6 +126,8 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     beforeClips: TimelineClip[]
   } | null>(null)
   const [markerPreview, setMarkerPreview] = useState<{ id: string; time: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; clipId: string | null; trackId: string; time: number } | null>(null)
+  const [bladeX, setBladeX] = useState<number | null>(null)
   const markerDragRef = useRef<{
     markerId: string
     originX: number
@@ -295,7 +330,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     }
   }, [setManualZoom])
 
-  const timeFromEvent = (event: ReactPointerEvent | PointerEvent, lane: HTMLElement) => {
+  const timeFromEvent = (event: { clientX: number }, lane: HTMLElement) => {
     const rect = lane.getBoundingClientRect()
     return Math.max(0, (event.clientX - rect.left) / pxPerSecond)
   }
@@ -351,6 +386,46 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           <span className="btn-label">Delete</span>
         </button>
         <span className="toolbar-divider" />
+        <button type="button" className={`btn btn-quiet ${tool === 'blade' ? 'btn-primary' : ''}`} data-testid="blade-tool" aria-pressed={tool === 'blade'} onClick={() => setTool(tool === 'blade' ? 'select' : 'blade')} title="Blade tool (B)">Blade</button>
+        <button type="button" className={`btn btn-quiet ${tool === 'slip' ? 'btn-primary' : ''}`} data-testid="slip-tool" aria-pressed={tool === 'slip'} onClick={() => setTool(tool === 'slip' ? 'select' : 'slip')} title="Slip">Slip</button>
+        <button type="button" className={`btn btn-quiet ${tool === 'slide' ? 'btn-primary' : ''}`} data-testid="slide-tool" aria-pressed={tool === 'slide'} onClick={() => setTool(tool === 'slide' ? 'select' : 'slide')} title="Slide">Slide</button>
+        <button type="button" className={`btn btn-quiet ${tool === 'roll' ? 'btn-primary' : ''}`} data-testid="roll-tool" aria-pressed={tool === 'roll'} onClick={() => setTool(tool === 'roll' ? 'select' : 'roll')} title="Roll">Roll</button>
+        <button type="button" className={`btn btn-quiet ${ripple ? 'btn-primary' : ''}`} data-testid="ripple-toggle" aria-pressed={ripple} onClick={() => setRipple(!ripple)} title="Ripple editing">Ripple</button>
+        <button type="button" className="btn btn-quiet" data-testid="mark-in" onClick={markIn} title="Mark in (I)">In</button>
+        <button type="button" className="btn btn-quiet" data-testid="mark-out" onClick={markOut} title="Mark out (O)">Out</button>
+        <button type="button" className="btn btn-quiet" data-testid="clear-inout" onClick={clearInOut} title="Clear in/out">Clear</button>
+        <button type="button" className="btn btn-quiet" data-testid="add-video-track" onClick={() => addTrack('video')} title="Add video track">+V</button>
+        <button type="button" className="btn btn-quiet" data-testid="add-audio-track" onClick={() => addTrack('audio')} title="Add audio track">+A</button>
+        <button type="button" className="btn btn-quiet" data-testid="add-text-track" onClick={() => addTrack('text')} title="Add text track">+T</button>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          data-testid="freeze-frame"
+          title="Freeze frame at playhead"
+          onClick={() => {
+            const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="preview-canvas"]')
+            if (!canvas) return
+            canvas.toBlob((blob) => {
+              if (!blob) return
+              const id = createId('asset')
+              void saveMediaBlob({ id, blob, name: 'Freeze frame', mimeType: 'image/png' }).then(() => {
+                freezeFrame({
+                  asset: {
+                    id,
+                    name: 'Freeze frame',
+                    kind: 'image',
+                    mimeType: 'image/png',
+                    duration: 2,
+                    objectUrl: URL.createObjectURL(blob),
+                    size: blob.size,
+                  },
+                })
+              })
+            }, 'image/png')
+          }}
+        >
+          Freeze
+        </button>
         <button
           type="button"
           className="btn btn-quiet"
@@ -431,6 +506,13 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
       </div>
       <div
         className="timeline-scroll"
+        onPointerMove={(event) => {
+          if (tool !== 'blade') {
+            if (bladeX != null) setBladeX(null)
+            return
+          }
+          setBladeX(event.clientX)
+        }}
         ref={scrollRef}
         tabIndex={-1}
         data-testid="timeline-scroll"
@@ -515,6 +597,16 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 {formatTick(tick)}
               </span>
             ))}
+            {inPoint != null && outPoint != null ? (
+              <div
+                className="inout-range"
+                data-testid="inout-range"
+                style={{
+                  left: labelWidth + inPoint * pxPerSecond,
+                  width: Math.max(2, (outPoint - inPoint) * pxPerSecond),
+                }}
+              />
+            ) : null}
             {markers.map((marker) => (
               <button
                 key={marker.id}
@@ -570,9 +662,20 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           </div>
           {tracks.map((track) => (
             <div className="track-row" key={track.id}>
-              <div className="track-label" title={track.name}>
+              <div
+                className={`track-label ${selectedTrackId === track.id ? 'selected' : ''} ${track.locked ? 'locked' : ''}`}
+                title={track.name}
+                onClick={() => selectTrack(track.id)}
+              >
                 <Icon name={TRACK_ICONS[track.kind]} size={15} />
                 <span>{trackLabelText(track.name, layoutMode)}</span>
+                <span className="track-mix">
+                  <button type="button" className="btn btn-quiet track-mix-btn" data-testid={`track-lock-${track.id}`} aria-pressed={Boolean(track.locked)} aria-label={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackLock(track.id) }}>L</button>
+                  {track.kind !== 'audio' ? (
+                    <button type="button" className="btn btn-quiet track-mix-btn track-hide-btn" data-testid={`track-hide-${track.id}`} aria-pressed={Boolean(track.hidden)} aria-label={track.hidden ? `Show ${track.name}` : `Hide ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackHide(track.id) }}>H</button>
+                  ) : null}
+                  <button type="button" className="btn btn-quiet track-mix-btn track-remove-btn" data-testid={`track-remove-${track.id}`} aria-label={`Delete ${track.name}`} onClick={(event) => { event.stopPropagation(); removeTrack(track.id) }}>×</button>
+                </span>
                 {track.kind !== 'text' ? (
                   <span className="track-mix">
                     <button
@@ -605,6 +708,16 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 data-track={track.kind}
                 style={{
                   backgroundImage: `repeating-linear-gradient(90deg, transparent, transparent ${Math.max(1, pxPerSecond - 1)}px, rgba(255, 255, 255, 0.04) ${pxPerSecond}px)`,
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setMenu({
+                    x: event.clientX,
+                    y: event.clientY,
+                    clipId: null,
+                    trackId: track.id,
+                    time: timeFromEvent(event, event.currentTarget),
+                  })
                 }}
                 onPointerDown={(event) => {
                   if (event.target !== event.currentTarget) return
@@ -657,8 +770,19 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                         background: clipColor(clip),
                         color: clip.labelColor ? labelTextColor(clip.labelColor) : undefined,
                       }}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (!isSelected) selectClip(clip.id)
+                        setMenu({ x: event.clientX, y: event.clientY, clipId: clip.id, trackId: track.id, time: clip.start })
+                      }}
                       onPointerDown={(event) => {
                         event.stopPropagation()
+                        if (tool === 'blade') {
+                          const lane = event.currentTarget.parentElement
+                          if (lane) splitClipAt(clip.id, timeFromEvent(event, lane), event.shiftKey)
+                          return
+                        }
                         const modeModifier = event.shiftKey
                           ? 'range'
                           : (event.metaKey || event.ctrlKey)
@@ -672,15 +796,21 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                         const target = event.target as HTMLElement
                         const handle = target.dataset.handle
                         const mode =
-                          handle === 'fade-in'
-                            ? 'fade-in'
-                            : handle === 'fade-out'
-                              ? 'fade-out'
-                              : handle === 'start'
-                                ? 'start'
-                                : handle === 'end'
-                                  ? 'end'
-                                  : 'move'
+                          tool === 'slip'
+                            ? 'slip'
+                            : tool === 'slide'
+                              ? 'slide'
+                              : tool === 'roll'
+                                ? 'roll'
+                                : handle === 'fade-in'
+                                  ? 'fade-in'
+                                  : handle === 'fade-out'
+                                    ? 'fade-out'
+                                    : handle === 'start'
+                                      ? 'start'
+                                      : handle === 'end'
+                                        ? 'end'
+                                        : 'move'
                         const activeIds = isSelected && selectedClipIds.length > 0 ? selectedClipIds : [clip.id]
                         const groupOrigins = clips
                           .filter((item) => activeIds.includes(item.id))
@@ -702,7 +832,16 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                         const drag = dragRef.current
                         if (!drag || drag.clipId !== clip.id) return
                         const delta = (event.clientX - drag.originX) / pxPerSecond
-                        if (drag.mode === 'move') {
+                        if (drag.mode === 'slip') {
+                          slipClip(clip.id, delta)
+                        } else if (drag.mode === 'slide') {
+                          slideClip(clip.id, drag.originStart + delta)
+                        } else if (drag.mode === 'roll') {
+                          const next = clips
+                            .filter((item) => item.trackId === clip.trackId && item.start >= clip.start + clip.duration - 0.001)
+                            .sort((a, b) => a.start - b.start)[0]
+                          if (next) rollTrim(clip.id, next.id, drag.originEnd + delta)
+                        } else if (drag.mode === 'move') {
                           if (drag.groupOrigins.length > 1) {
                             const minOrigin = Math.min(...drag.groupOrigins.map((item) => item.start))
                             const clampedDelta = Math.max(delta, -minOrigin)
@@ -777,6 +916,29 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           ))}
         </div>
       </div>
+      {bladeX != null && tool === 'blade' ? <div className="blade-line" style={{ left: bladeX }} /> : null}
+      {menu ? (
+        <ClipContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          actions={menu.clipId ? [
+            { id: 'split', label: 'Split at playhead', onSelect: () => useProjectStore.getState().splitSelected() },
+            { id: 'delete', label: 'Delete', onSelect: () => deleteSelected() },
+            { id: 'duplicate', label: 'Duplicate', onSelect: () => duplicateSelected() },
+            { id: 'copy', label: 'Copy', onSelect: () => copySelected() },
+            { id: 'detach', label: 'Detach audio', onSelect: () => detachAudio(menu.clipId ?? undefined) },
+            { id: 'restore', label: 'Restore audio', onSelect: () => restoreAudio(menu.clipId ?? undefined) },
+            { id: 'link', label: 'Link clips', onSelect: () => linkSelected() },
+            { id: 'unlink', label: 'Unlink clips', onSelect: () => unlinkSelected() },
+            { id: 'copy-attrs', label: 'Copy attributes', onSelect: () => copyAttributes() },
+            { id: 'paste-attrs', label: 'Paste attributes', onSelect: () => pasteAttributes() },
+            { id: 'reverse', label: 'Reverse clip', onSelect: () => reverseSelected() },
+          ] : [
+            { id: 'close-gap', label: 'Close gap', onSelect: () => closeGap(menu.trackId, menu.time) },
+          ]}
+        />
+      ) : null}
     </section>
   )
 }

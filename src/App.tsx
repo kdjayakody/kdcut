@@ -11,6 +11,7 @@ import { ShortcutsModal } from './components/ShortcutsModal'
 import { StatusToast } from './components/StatusToast'
 import { UpdateNotice } from './components/UpdateNotice'
 import { Timeline, type TimelineHandle } from './components/Timeline'
+import { UndoHistoryPanel } from './components/UndoHistoryPanel'
 import { listRecoveryEntries, markSessionActive, markSessionClean, wasUncleanShutdown, type RecoveryEntry } from './lib/recovery'
 import { useLayoutMode } from './lib/useLayoutMode'
 import { loadEngineCore } from './engine/core'
@@ -20,6 +21,7 @@ export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [recoveryOffer, setRecoveryOffer] = useState<RecoveryEntry | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [undoHistoryOpen, setUndoHistoryOpen] = useState(false)
   const [mobileSheet, setMobileSheet] = useState<'media' | 'inspector' | null>(null)
   const layoutMode = useLayoutMode()
   const phone = layoutMode === 'phone'
@@ -88,7 +90,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey) return
+      if (event.defaultPrevented || event.isComposing) return
       const helpKey = event.key === '?' || (event.shiftKey && event.key === '/')
       if (event.repeat && (helpKey || event.code === 'Space' || ['j', 'l'].includes(event.key.toLowerCase()))) {
         if (event.target === document.body) event.preventDefault()
@@ -120,6 +122,16 @@ export default function App() {
         }
         return
       }
+      if ((event.metaKey || event.ctrlKey) && event.altKey && event.key.toLowerCase() === 'c') {
+        event.preventDefault()
+        useProjectStore.getState().copyAttributes()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.altKey && event.key.toLowerCase() === 'v') {
+        event.preventDefault()
+        useProjectStore.getState().pasteAttributes()
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c') {
         event.preventDefault()
         copySelected()
@@ -141,6 +153,28 @@ export default function App() {
         return
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
+
+      if (event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        const tool = useProjectStore.getState().tool
+        useProjectStore.getState().setTool(tool === 'blade' ? 'select' : 'blade')
+        return
+      }
+      if ((event.key.toLowerCase() === 'a' || event.key === 'Escape') && useProjectStore.getState().tool !== 'select') {
+        event.preventDefault()
+        useProjectStore.getState().setTool('select')
+        return
+      }
+      if (event.key.toLowerCase() === 'i') {
+        event.preventDefault()
+        useProjectStore.getState().markIn()
+        return
+      }
+      if (event.key.toLowerCase() === 'o') {
+        event.preventDefault()
+        useProjectStore.getState().markOut()
+        return
+      }
 
       if (event.shiftKey && (event.key === '<' || event.key === '>' || event.key === ',' || event.key === '.')) {
         event.preventDefault()
@@ -245,7 +279,7 @@ export default function App() {
 
   return (
     <div className="app-shell" data-testid="app-shell" data-layout={layoutMode}>
-      <Header phone={phone} onShowHistory={() => setHistoryOpen(true)} />
+      <Header phone={phone} onShowHistory={() => setHistoryOpen(true)} onShowUndoHistory={() => setUndoHistoryOpen(true)} />
       <div className="workspace">
         {phone ? null : <MediaBin searchRef={mediaSearchRef} />}
         <Preview />
@@ -319,6 +353,7 @@ export default function App() {
       <StatusToast />
       <UpdateNotice />
       <ShortcutsModal open={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      <UndoHistoryPanel open={undoHistoryOpen} onClose={() => setUndoHistoryOpen(false)} />
       <RecoveryDialog
         offer={recoveryOffer}
         historyOpen={historyOpen}

@@ -1019,7 +1019,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .track-label > span:not(.track-mix) {
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 1.6em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1479,8 +1480,13 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="phone"] .track-mix-btn {
-  width: 20px;
-  min-height: 20px;
+  width: 18px;
+  min-height: 18px;
+}
+
+.app-shell[data-layout="phone"] .track-hide-btn,
+.app-shell[data-layout="phone"] .track-remove-btn {
+  display: none;
 }
 
 .mobile-sheet {
@@ -1632,6 +1638,71 @@ input[type="range"]::-moz-range-thumb {
     width: 12px;
     height: 12px;
   }
+}
+
+.clip-context-menu {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.clip-context-menu .btn {
+  justify-content: flex-start;
+}
+
+.inout-range {
+  position: absolute;
+  top: 0;
+  height: 28px;
+  background: rgba(94, 234, 212, 0.18);
+  pointer-events: none;
+}
+
+.blade-line {
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  width: 1px;
+  background: #f97316;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.track-label.selected {
+  color: #fff;
+}
+
+.track-label.locked {
+  opacity: 0.7;
+}
+
+.asset-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.asset-edit-actions .btn {
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.app-shell[data-layout="phone"] #project-fps,
+.app-shell[data-layout="phone"] [data-testid="undo-history"],
+.app-shell[data-layout="phone"] [data-testid="version-history"] {
+  display: none;
+}
+
+.app-shell[data-layout="phone"] .preset-select {
+  max-width: 92px;
 }
 
 @media (prefers-reduced-motion: reduce) {

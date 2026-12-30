@@ -3,6 +3,7 @@ import { formatVolumeLabel, MAX_CLIP_VOLUME, snapVolumeDetent } from '../lib/aud
 import { CLIP_LABELS } from '../lib/labels'
 import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
+
 import type { ClipKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { MediaInfo } from './MediaInfo'
@@ -90,6 +91,7 @@ function ProjectSummary() {
   const width = useProjectStore((state) => state.width)
   const height = useProjectStore((state) => state.height)
   const clips = useProjectStore((state) => state.clips)
+  const frameRate = useProjectStore((state) => state.frameRate)
   const duration = clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0)
   return (
     <>
@@ -101,6 +103,8 @@ function ProjectSummary() {
         <dd>{formatDuration(duration)}</dd>
         <dt>Clips</dt>
         <dd>{clips.length}</dd>
+        <dt>Frame rate</dt>
+        <dd>{frameRate} fps</dd>
       </dl>
     </>
   )
@@ -352,6 +356,36 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                     </select>
                   </label>
                 )}
+              </section>
+            ) : null}
+            {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
+              <section className="group">
+                <h3>Transform</h3>
+                <PercentField label="Position X" value={clip.x ?? 0.5} onChange={(x, session) => updateClip(clip.id, { x }, session)} />
+                <PercentField label="Position Y" value={clip.y ?? 0.5} onChange={(y, session) => updateClip(clip.id, { y }, session)} />
+                <label className="field" htmlFor="clip-scale">
+                  Scale
+                  <input id="clip-scale" name="clip-scale" type="number" min={0.05} max={8} step={0.05} value={clip.scale ?? 1} onChange={(event) => updateClip(clip.id, { scale: Number(event.target.value) })} />
+                </label>
+                <label className="field" htmlFor="clip-rotation">
+                  Rotation
+                  <input id="clip-rotation" name="clip-rotation" type="number" step={1} value={clip.rotation ?? 0} onChange={(event) => updateClip(clip.id, { rotation: Number(event.target.value) })} />
+                </label>
+                <label className="field" htmlFor="clip-fit">
+                  Fit
+                  <select id="clip-fit" name="clip-fit" value={clip.fit ?? 'fit'} onChange={(event) => updateClip(clip.id, { fit: event.target.value as 'fit' | 'fill' })}>
+                    <option value="fit">Fit</option>
+                    <option value="fill">Fill</option>
+                  </select>
+                </label>
+                <button type="button" className="btn" data-testid="reset-transform" onClick={() => updateClip(clip.id, { scale: 1, rotation: 0, x: 0.5, y: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fit' })}>Reset crop and transform</button>
+              </section>
+            ) : null}
+            {clip.kind === 'video' ? (
+              <section className="group">
+                <button type="button" className="btn" data-testid="detach-audio" onClick={() => useProjectStore.getState().detachAudio(clip.id)}>Detach audio</button>
+                <button type="button" className="btn" data-testid="restore-audio" onClick={() => useProjectStore.getState().restoreAudio(clip.id)}>Restore audio</button>
+                <button type="button" className="btn" data-testid="reverse-clip" onClick={() => useProjectStore.getState().reverseSelected()}>{clip.reversed ? 'Play forward' : 'Reverse clip'}</button>
               </section>
             ) : null}
             {clip.kind !== 'audio' ? (

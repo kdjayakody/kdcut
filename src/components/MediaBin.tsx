@@ -47,6 +47,7 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
   const assets = useProjectStore((state) => state.assets)
   const clips = useProjectStore((state) => state.clips)
   const addAssetToTimeline = useProjectStore((state) => state.addAssetToTimeline)
+  const insertAsset = useProjectStore((state) => state.insertAsset)
   const loadSampleProject = useProjectStore((state) => state.loadSampleProject)
   const busyLabel = useProjectStore((state) => state.busyLabel)
   const { dragging, dropHandlers } = useFileDrop()
@@ -178,6 +179,11 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
                 <div className="asset-meta">
                   {KIND_NAMES[asset.kind]}
                   {asset.kind === 'image' ? '' : `, ${formatDuration(asset.duration)}`}
+                </div>
+                <div className="asset-edit-actions">
+                  <button type="button" className="btn btn-quiet" data-testid={`insert-${asset.id}`} onClick={() => insertAsset(asset.id, 'insert')}>Insert</button>
+                  <button type="button" className="btn btn-quiet" data-testid={`overwrite-${asset.id}`} onClick={() => insertAsset(asset.id, 'overwrite')}>Overwrite</button>
+                  <button type="button" className="btn btn-quiet" data-testid={`append-${asset.id}`} onClick={() => insertAsset(asset.id, 'append')}>Append</button>
                 </div>
               </div>
               <button
