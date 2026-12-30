@@ -232,6 +232,7 @@ export function Preview() {
           <canvas ref={canvasRef} width={width} height={height} data-testid="preview-canvas" />
         </div>
         {clips.length === 0 ? <EmptyState /> : null}
+        {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
       </div>
       <div className="preview-tools">
         <button type="button" className="btn btn-quiet" data-testid="toggle-scopes" aria-pressed={showScopes} onClick={() => setShowScopes((value) => !value)}>
@@ -239,7 +240,6 @@ export function Preview() {
         </button>
         <VoiceoverRecorder />
       </div>
-      {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
       <div className="transport">
         <Range
           id="scrub-playhead"

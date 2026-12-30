@@ -1618,6 +1618,12 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .color-scopes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--stage) 88%, transparent);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
@@ -1637,14 +1643,36 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--line);
 }
 
+.preview-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  min-width: 0;
+}
+
 .voiceover-recorder {
-  display: grid;
-  gap: 6px;
-  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voiceover-recorder .btn {
+  flex: none;
+}
+
+.voiceover-recorder .hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .voiceover-level {
   display: block;
+  flex: 0 1 120px;
+  min-width: 40px;
   height: 8px;
   overflow: hidden;
   border-radius: 99px;
