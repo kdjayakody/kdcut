@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { exportAudioOnly, type AudioExportFormat } from '../lib/exportAudioOnly'
+import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { defaultExportFileName, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
 import { extensionForMime, pickRecorderMimeType } from '../lib/mime'
@@ -174,6 +175,42 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     }
   }
 
+  const onExportPngSequence = async () => {
+    setExportMenuOpen(false)
+    if (clips.length === 0) {
+      setStatusMessage('Add clips to the timeline before exporting frames.')
+      return
+    }
+    setPlaying(false)
+    setBusyLabel('Exporting PNG sequence…')
+    setExportProgress(0)
+    try {
+      const rangeStart = inPoint ?? 0
+      const rangeEnd = outPoint ?? duration()
+      const result = await downloadPngSequence({
+        clips,
+        assets,
+        tracks,
+        width,
+        height,
+        startTime: rangeStart,
+        duration: Math.max(0.1, rangeEnd - rangeStart),
+        frameRate,
+        volume,
+        muted,
+        filePrefix: defaultExportFileName(projectName),
+        onProgress: setExportProgress,
+      })
+      setStatusMessage(`Exported ${result.frameCount} PNG frames as ${result.filename}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'PNG sequence export failed'
+      setStatusMessage(message)
+    } finally {
+      setBusyLabel(null)
+      setExportProgress(null)
+    }
+  }
+
   const onExportFrame = async (format: FrameFormat) => {
     setExportMenuOpen(false)
     if (clips.length === 0) {
@@ -323,6 +360,18 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
                 <span className="export-menu-title">Export compressed audio</span>
                 <span className="export-menu-hint">
                   Opus, M4A or MP3 when this browser can encode it. Otherwise WAV.
+                </span>
+              </button>
+              <button
+                type="button"
+                className="export-menu-item"
+                role="menuitem"
+                data-testid="export-png-sequence-option"
+                onClick={() => void onExportPngSequence()}
+              >
+                <span className="export-menu-title">PNG image sequence</span>
+                <span className="export-menu-hint">
+                  Numbered frames for the marked range, packed as a ZIP.
                 </span>
               </button>
               <div className="export-menu-divider" role="separator" />
