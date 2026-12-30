@@ -153,6 +153,12 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("reversed").and_then(Value::as_bool) {
         patch.reversed = Some(v);
     }
+    if let Some(v) = value.get("speed").and_then(Value::as_f64) {
+        patch.speed = Some(v);
+    }
+    if let Some(v) = value.get("preservePitch").and_then(Value::as_bool) {
+        patch.preserve_pitch = Some(v);
+    }
     if let Some(v) = value.get("muteEmbeddedAudio").and_then(Value::as_bool) {
         patch.mute_embedded_audio = Some(v);
     }

@@ -248,7 +248,7 @@ pub fn ripple_trim(
         );
         let delta = next_start - clip.start;
         updated.start = next_start;
-        updated.trim_in = clip.trim_in + delta;
+        updated.trim_in = clip.trim_in + delta * crate::ops::clip_speed(&clip);
         updated.duration = clip.duration - delta;
     } else {
         let next_end = clamp(
@@ -257,7 +257,7 @@ pub fn ripple_trim(
             clip.start + (limit - clip.trim_in),
         );
         updated.duration = next_end - clip.start;
-        updated.trim_out = clip.trim_in + updated.duration;
+        updated.trim_out = clip.trim_in + updated.duration * crate::ops::clip_speed(&clip);
     }
     if supports_visual_fade(updated.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
         let (fade_in, fade_out) = clamp_fades(clip.fade_in, clip.fade_out, updated.duration);
@@ -611,12 +611,12 @@ fn split_at(
     }
     let mut left = clip.clone();
     left.duration = offset;
-    left.trim_out = clip.trim_in + offset;
+    left.trim_out = clip.trim_in + offset * crate::ops::clip_speed(clip);
     let mut right = clip.clone();
     right.id = new_id.to_string();
     right.start = time;
     right.duration = clip.duration - offset;
-    right.trim_in = clip.trim_in + offset;
+    right.trim_in = clip.trim_in + offset * crate::ops::clip_speed(clip);
     if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
         let (fade_in, _) = clamp_fades(clip.fade_in, Some(0.0), offset);
         left.fade_in = Some(fade_in);
@@ -690,7 +690,7 @@ pub fn overwrite_clip(
             }
             let mut trimmed = item.clone();
             trimmed.duration = duration;
-            trimmed.trim_out = item.trim_in + duration;
+            trimmed.trim_out = item.trim_in + duration * crate::ops::clip_speed(item);
             next_clips.push(trimmed);
             continue;
         }
@@ -703,7 +703,7 @@ pub fn overwrite_clip(
             let mut trimmed = item.clone();
             trimmed.start = end;
             trimmed.duration = duration;
-            trimmed.trim_in = item.trim_in + delta;
+            trimmed.trim_in = item.trim_in + delta * crate::ops::clip_speed(item);
             next_clips.push(trimmed);
         }
     }
@@ -751,11 +751,15 @@ pub fn slip_clip(
     }
     let limit = source_duration(&clip, source);
     let max_in = (limit - clip.duration).max(0.0);
-    let next_in = clamp(clip.trim_in + delta, 0.0, max_in);
+    let next_in = clamp(
+        clip.trim_in + delta * crate::ops::clip_speed(&clip),
+        0.0,
+        max_in,
+    );
     let mut next = state.clone();
     if let Some(item) = next.clips.iter_mut().find(|item| item.id == clip_id) {
         item.trim_in = next_in;
-        item.trim_out = next_in + clip.duration;
+        item.trim_out = next_in + clip.duration * crate::ops::clip_speed(&clip);
     }
     Ok(next)
 }
@@ -825,13 +829,13 @@ pub fn slide_clip(
     for item in &mut next.clips {
         if item.id == prev.id {
             item.duration = prev_duration;
-            item.trim_out = item.trim_in + prev_duration;
+            item.trim_out = item.trim_in + prev_duration * crate::ops::clip_speed(item);
         } else if item.id == clip.id {
             item.start = clip.start + delta;
         } else if item.id == following.id {
             item.start = following.start + delta;
             item.duration = next_duration;
-            item.trim_in = following.trim_in + delta;
+            item.trim_in = following.trim_in + delta * crate::ops::clip_speed(item);
         }
     }
     Ok(next)
@@ -891,11 +895,11 @@ pub fn roll_trim(
     for item in &mut next.clips {
         if item.id == left.id {
             item.duration = left_duration;
-            item.trim_out = item.trim_in + left_duration;
+            item.trim_out = item.trim_in + left_duration * crate::ops::clip_speed(item);
         } else if item.id == right.id {
             item.start = time;
             item.duration = right_duration;
-            item.trim_in = right.trim_in + right_delta;
+            item.trim_in = right.trim_in + right_delta * crate::ops::clip_speed(item);
         }
     }
     Ok(next)
@@ -981,7 +985,7 @@ fn normalize_clip(clip: &mut TimelineClip, fps: f64) {
     let min_dur = MIN_CLIP_DURATION.max(1.0 / fps);
     clip.duration = snap_to_frame(clip.duration, fps).max(min_dur);
     clip.trim_in = snap_to_frame(clip.trim_in, fps).max(0.0);
-    clip.trim_out = clip.trim_in + clip.duration;
+    clip.trim_out = clip.trim_in + clip.duration * crate::ops::clip_speed(clip);
 }
 
 pub fn set_frame_rate(state: &TimelineState, frame_rate: f64) -> TimelineState {

@@ -3,6 +3,7 @@ import { clampFades, supportsVisualFade } from '../lib/fade'
 import { minClipDuration, normalizeClipTimes, normalizeFrameRate, snapToFrame } from '../lib/frames'
 import { clamp } from '../lib/time'
 import { clipCrop, clipFit, clipRotation, clipScale } from '../lib/transform'
+import { clipSpeed } from '../lib/clipSpeed'
 import { MIN_CLIP_DURATION, type TimelineClip, type Track } from '../types'
 import type { EngineCommand, EngineResult, TimelineState } from './protocol'
 import { ENGINE_PROTOCOL_VERSION } from './protocol'
@@ -112,14 +113,14 @@ function splitClipAt(
   const left: TimelineClip = {
     ...cloneClip(clip),
     duration: offset,
-    trimOut: clip.trimIn + offset,
+    trimOut: clip.trimIn + offset * clipSpeed(clip),
   }
   const right: TimelineClip = {
     ...cloneClip(clip),
     id: newId,
     start: time,
     duration: clip.duration - offset,
-    trimIn: clip.trimIn + offset,
+    trimIn: clip.trimIn + offset * clipSpeed(clip),
   }
   if (hasFades) {
     const leftFades = clampFades(clip.fadeIn, 0, offset)
@@ -172,7 +173,7 @@ function overwriteRange(
       next.push({
         ...clip,
         duration: trimmedDuration,
-        trimOut: clip.trimIn + trimmedDuration,
+        trimOut: clip.trimIn + trimmedDuration * clipSpeed(clip),
       })
       continue
     }
@@ -184,7 +185,7 @@ function overwriteRange(
         ...clip,
         start: end,
         duration,
-        trimIn: clip.trimIn + delta,
+        trimIn: clip.trimIn + delta * clipSpeed(clip),
       })
     }
   }
@@ -290,15 +291,15 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
         updated = {
           ...clip,
           start: nextStart,
-          trimIn: clip.trimIn + delta,
+          trimIn: clip.trimIn + delta * clipSpeed(clip),
           duration: clip.duration - delta,
         }
       } else {
-        const nextEnd = clamp(maybeSnap(state, command.time), clip.start + minDur, clip.start + (limit - clip.trimIn))
+        const nextEnd = clamp(maybeSnap(state, command.time), clip.start + minDur, clip.start + (limit - clip.trimIn) / clipSpeed(clip))
         updated = {
           ...clip,
           duration: nextEnd - clip.start,
-          trimOut: clip.trimIn + (nextEnd - clip.start),
+          trimOut: clip.trimIn + (nextEnd - clip.start) * clipSpeed(clip),
         }
       }
       if (supportsVisualFade(updated.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)) {
@@ -506,7 +507,7 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
       if (following.trimIn + delta < -1e-9) return fail('Slide exceeds the next clip source')
       next.clips = next.clips.map((item) => {
         if (item.id === prev.id) {
-          return { ...item, duration: prevDuration, trimOut: item.trimIn + prevDuration }
+          return { ...item, duration: prevDuration, trimOut: item.trimIn + prevDuration * clipSpeed(item) }
         }
         if (item.id === clip.id) return { ...item, start: clip.start + delta }
         if (item.id === following.id) {
@@ -514,7 +515,7 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
             ...item,
             start: following.start + delta,
             duration: nextDuration,
-            trimIn: following.trimIn + delta,
+            trimIn: following.trimIn + delta * clipSpeed(following),
           }
         }
         return item
@@ -540,13 +541,13 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
         return fail('Roll exceeds the right clip source')
       }
       next.clips = next.clips.map((item) => {
-        if (item.id === left.id) return { ...item, duration: leftDuration, trimOut: item.trimIn + leftDuration }
+        if (item.id === left.id) return { ...item, duration: leftDuration, trimOut: item.trimIn + leftDuration * clipSpeed(item) }
         if (item.id === right.id) {
           return {
             ...item,
             start: time,
             duration: rightDuration,
-            trimIn: right.trimIn + rightDelta,
+            trimIn: right.trimIn + rightDelta * clipSpeed(right),
           }
         }
         return item

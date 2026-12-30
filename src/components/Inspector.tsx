@@ -438,11 +438,43 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                 <button type="button" className="btn" data-testid="reset-transform" onClick={() => updateClip(clip.id, { scale: 1, rotation: 0, x: 0.5, y: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fit' })}>Reset crop and transform</button>
               </section>
             ) : null}
-            {clip.kind === 'video' ? (
+            {clip.kind === 'video' || clip.kind === 'audio' ? (
               <section className="group">
-                <button type="button" className="btn" data-testid="detach-audio" onClick={() => useProjectStore.getState().detachAudio(clip.id)}>Detach audio</button>
-                <button type="button" className="btn" data-testid="restore-audio" onClick={() => useProjectStore.getState().restoreAudio(clip.id)}>Restore audio</button>
-                <button type="button" className="btn" data-testid="reverse-clip" onClick={() => useProjectStore.getState().reverseSelected()}>{clip.reversed ? 'Play forward' : 'Reverse clip'}</button>
+                <h3>Speed</h3>
+                <label className="field" htmlFor="clip-speed">
+                  Clip speed
+                  <select
+                    id="clip-speed"
+                    name="clip-speed"
+                    data-testid="clip-speed"
+                    value={String(clip.speed ?? 1)}
+                    onChange={(event) => updateClip(clip.id, { speed: Number(event.target.value) })}
+                  >
+                    {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].map((speed) => (
+                      <option key={speed} value={speed}>{speed}×</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field" htmlFor="preserve-pitch">
+                  <input
+                    id="preserve-pitch"
+                    name="preserve-pitch"
+                    type="checkbox"
+                    data-testid="preserve-pitch"
+                    checked={clip.preservePitch !== false}
+                    onChange={(event) => updateClip(clip.id, { preservePitch: event.target.checked })}
+                  />
+                  Preserve pitch
+                </label>
+                {clip.kind === 'video' ? (
+                  <>
+                    <button type="button" className="btn" data-testid="detach-audio" onClick={() => useProjectStore.getState().detachAudio(clip.id)}>Detach audio</button>
+                    <button type="button" className="btn" data-testid="restore-audio" onClick={() => useProjectStore.getState().restoreAudio(clip.id)}>Restore audio</button>
+                    <button type="button" className="btn" data-testid="reverse-clip" onClick={() => useProjectStore.getState().reverseSelected()}>{clip.reversed ? 'Play forward' : 'Reverse clip'}</button>
+                  </>
+                ) : (
+                  <button type="button" className="btn" data-testid="reverse-clip" onClick={() => useProjectStore.getState().reverseSelected()}>{clip.reversed ? 'Play forward' : 'Reverse clip'}</button>
+                )}
               </section>
             ) : null}
             {clip.kind !== 'audio' ? (

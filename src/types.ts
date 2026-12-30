@@ -69,6 +69,10 @@ export interface TimelineClip {
   crop?: ClipCrop
   fit?: FitMode
   reversed?: boolean
+  /** Playback speed multiplier. Timeline duration is the source span divided by this value. */
+  speed?: number
+  /** Keep audio pitch natural when speed is not 1. Defaults to true. */
+  preservePitch?: boolean
   /** When true, a video clip does not play its own audio (after detach). */
   muteEmbeddedAudio?: boolean
   linkGroupId?: string

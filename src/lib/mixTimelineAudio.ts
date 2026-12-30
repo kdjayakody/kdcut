@@ -1,4 +1,5 @@
 import { clipIsAudible } from './audioMix'
+import { clipSpeed } from './clipSpeed'
 import { loadMediaBlob } from './idb'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
@@ -67,7 +68,8 @@ export async function mixTimelineAudio(options: {
 
     for (let t = mixStart; t < mixEnd; t += 1 / SAMPLE_RATE) {
       const local = t - clip.start
-      const sourceTime = clip.reversed ? clip.trimOut - local : clip.trimIn + local
+      const speed = clipSpeed(clip)
+      const sourceTime = clip.reversed ? clip.trimOut - local * speed : clip.trimIn + local * speed
       const srcIndex = Math.floor(sourceTime * buffer.sampleRate)
       if (srcIndex < 0 || srcIndex >= buffer.length) continue
       const destIndex = Math.floor((t - startTime) * SAMPLE_RATE)

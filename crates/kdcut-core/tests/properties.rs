@@ -42,6 +42,8 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         crop: None,
         fit: None,
         reversed: None,
+        speed: None,
+        preserve_pitch: None,
         mute_embedded_audio: None,
         link_group_id: None,
     }
@@ -56,12 +58,13 @@ fn assert_invariants(state: &TimelineState, source: f64) {
         assert!(clip.start >= -1e-9, "start {}", clip.start);
         assert!(clip.duration > 0.0, "duration {}", clip.duration);
         assert!(
-            (clip.trim_out - (clip.trim_in + clip.duration)).abs() < 1e-6,
+            (clip.trim_out - (clip.trim_in + clip.duration * clip.speed.unwrap_or(1.0))).abs()
+                < 1e-6,
             "trim mismatch"
         );
         if matches!(clip.kind, ClipKind::Video | ClipKind::Audio) {
             assert!(
-                clip.trim_in + clip.duration <= source + 1e-6,
+                clip.trim_in + clip.duration * clip.speed.unwrap_or(1.0) <= source + 1e-6,
                 "trim exceeds source"
             );
         }

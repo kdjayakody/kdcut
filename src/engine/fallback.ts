@@ -1,3 +1,4 @@
+import { clipSpeed } from '../lib/clipSpeed'
 import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
 import { snapToFrame } from '../lib/frames'
@@ -95,6 +96,13 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     next.rotation = Number.isFinite(patch.rotation) ? patch.rotation : clip.rotation
   }
   if (patch.reversed !== undefined) next.reversed = Boolean(patch.reversed)
+  if (patch.preservePitch !== undefined) next.preservePitch = Boolean(patch.preservePitch)
+  if (patch.speed !== undefined) {
+    const speed = Number.isFinite(patch.speed) ? Math.min(4, Math.max(0.25, patch.speed)) : clipSpeed(clip)
+    const span = Math.max(MIN_CLIP_DURATION, clip.trimOut - clip.trimIn)
+    next.speed = speed
+    next.duration = Math.max(MIN_CLIP_DURATION, span / speed)
+  }
   if (patch.muteEmbeddedAudio !== undefined) next.muteEmbeddedAudio = Boolean(patch.muteEmbeddedAudio)
   if (patch.linkGroupId !== undefined) {
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId
@@ -102,9 +110,10 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
   }
   if (patch.duration !== undefined) {
     const validDuration = Number.isFinite(patch.duration) ? patch.duration : clip.duration
-    const maxDuration = Math.max(MIN_CLIP_DURATION, sourceLimit - next.trimIn)
+    const speed = clipSpeed(next)
+    const maxDuration = Math.max(MIN_CLIP_DURATION, (sourceLimit - next.trimIn) / speed)
     next.duration = clamp(validDuration, MIN_CLIP_DURATION, maxDuration)
-    next.trimOut = next.trimIn + next.duration
+    next.trimOut = next.trimIn + next.duration * speed
   }
   if (patch.trimIn !== undefined || patch.trimOut !== undefined) {
     const rawIn = Number.isFinite(next.trimIn) ? next.trimIn : clip.trimIn
@@ -113,7 +122,7 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     const maxTrimIn = Math.max(0, limit - MIN_CLIP_DURATION)
     next.trimIn = clamp(rawIn, 0, maxTrimIn)
     next.trimOut = clamp(rawOut, next.trimIn + MIN_CLIP_DURATION, sourceLimit)
-    next.duration = next.trimOut - next.trimIn
+    next.duration = (next.trimOut - next.trimIn) / clipSpeed(next)
   }
   const touchesFade =
     patch.fadeIn !== undefined ||
@@ -174,7 +183,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       const left: TimelineClip = {
         ...clip,
         duration: offset,
-        trimOut: clip.trimIn + offset,
+        trimOut: clip.trimIn + offset * clipSpeed(clip),
         ...(hasFades ? sliceFades(clip, 0, offset) : {}),
       }
       const right: TimelineClip = {
@@ -182,7 +191,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
         id: command.newClipId,
         start: command.playhead,
         duration: clip.duration - offset,
-        trimIn: clip.trimIn + offset,
+        trimIn: clip.trimIn + offset * clipSpeed(clip),
         ...(hasFades ? sliceFades(clip, offset, clip.duration) : {}),
       }
       next.clips = next.clips.flatMap((item) => (item.id === clip.id ? [left, right] : [item]))
@@ -195,7 +204,8 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
         const limit = sourceDuration(clip, command.sourceDuration)
         if (command.edge === 'start') {
           const maxStart = clip.start + clip.duration - MIN_CLIP_DURATION
-          const nextStart = clamp(command.time, Math.max(0, clip.start - clip.trimIn), maxStart)
+          const speed = clipSpeed(clip)
+          const nextStart = clamp(command.time, Math.max(0, clip.start - clip.trimIn / speed), maxStart)
           const delta = nextStart - clip.start
           const nextDuration = clip.duration - delta
           const fades =
@@ -205,12 +215,13 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
           return {
             ...clip,
             start: nextStart,
-            trimIn: clip.trimIn + delta,
+            trimIn: clip.trimIn + delta * speed,
             duration: nextDuration,
             ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
           }
         }
-        const nextEnd = clamp(command.time, clip.start + MIN_CLIP_DURATION, clip.start + (limit - clip.trimIn))
+        const speed = clipSpeed(clip)
+        const nextEnd = clamp(command.time, clip.start + MIN_CLIP_DURATION, clip.start + (limit - clip.trimIn) / speed)
         const duration = nextEnd - clip.start
         const fades =
           supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
@@ -219,7 +230,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
         return {
           ...clip,
           duration,
-          trimOut: clip.trimIn + duration,
+          trimOut: clip.trimIn + duration * speed,
           ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
         }
       })

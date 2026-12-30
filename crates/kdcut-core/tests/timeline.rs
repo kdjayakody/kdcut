@@ -32,6 +32,8 @@ fn video_clip() -> TimelineClip {
         crop: None,
         fit: None,
         reversed: None,
+        speed: None,
+        preserve_pitch: None,
         mute_embedded_audio: None,
         link_group_id: None,
     }

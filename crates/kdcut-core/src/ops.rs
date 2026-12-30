@@ -17,6 +17,13 @@ impl OpError {
 
 pub type OpResult<T> = Result<T, OpError>;
 
+pub fn clip_speed(clip: &TimelineClip) -> f64 {
+    match clip.speed {
+        Some(speed) if speed.is_finite() => clamp(speed, 0.25, 4.0),
+        _ => 1.0,
+    }
+}
+
 fn source_duration(clip: &TimelineClip, source_duration: Option<f64>) -> f64 {
     if clip.unbounded_source() {
         f64::INFINITY
@@ -49,12 +56,12 @@ pub fn split_clip(
     let right_duration = clip.duration - offset;
     let mut left = clip.clone();
     left.duration = offset;
-    left.trim_out = clip.trim_in + offset;
+    left.trim_out = clip.trim_in + offset * clip_speed(clip);
     let mut right = clip.clone();
     right.id = new_clip_id.to_string();
     right.start = playhead;
     right.duration = right_duration;
-    right.trim_in = clip.trim_in + offset;
+    right.trim_in = clip.trim_in + offset * clip_speed(clip);
     if has_fades {
         let (fade_in, fade_in_range, fade_out, fade_out_range) = slice_fades(clip, 0.0, offset);
         left.fade_in = Some(fade_in);
@@ -98,11 +105,15 @@ pub fn trim_clip(
     let source_duration = source_duration(clip, source);
     if edge == "start" {
         let max_start = clip.start + clip.duration - MIN_CLIP_DURATION;
-        let next_start = clamp(time, (clip.start - clip.trim_in).max(0.0), max_start);
+        let next_start = clamp(
+            time,
+            (clip.start - clip.trim_in / clip_speed(clip)).max(0.0),
+            max_start,
+        );
         let delta = next_start - clip.start;
         let next_duration = clip.duration - delta;
         clip.start = next_start;
-        clip.trim_in += delta;
+        clip.trim_in += delta * clip_speed(clip);
         clip.duration = next_duration;
         if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
             let (fade_in, fade_out) = clamp_fades(clip.fade_in, clip.fade_out, next_duration);
@@ -113,11 +124,11 @@ pub fn trim_clip(
         let next_end = clamp(
             time,
             clip.start + MIN_CLIP_DURATION,
-            clip.start + (source_duration - clip.trim_in),
+            clip.start + (source_duration - clip.trim_in) / clip_speed(clip),
         );
         let duration = next_end - clip.start;
         clip.duration = duration;
-        clip.trim_out = clip.trim_in + duration;
+        clip.trim_out = clip.trim_in + duration * clip_speed(clip);
         if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
             let (fade_in, fade_out) = clamp_fades(clip.fade_in, clip.fade_out, duration);
             clip.fade_in = Some(fade_in);
@@ -180,6 +191,8 @@ pub struct ClipPatch {
     pub fit: Option<String>,
     pub crop: Option<crate::model::ClipCrop>,
     pub reversed: Option<bool>,
+    pub speed: Option<f64>,
+    pub preserve_pitch: Option<bool>,
     pub mute_embedded_audio: Option<bool>,
     pub link_group_id: Option<Option<String>>,
     pub text: Option<String>,
@@ -299,6 +312,19 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     if let Some(reversed) = patch.reversed {
         clip.reversed = Some(reversed);
     }
+    if let Some(preserve_pitch) = patch.preserve_pitch {
+        clip.preserve_pitch = Some(preserve_pitch);
+    }
+    if let Some(speed) = patch.speed {
+        let next_speed = if speed.is_finite() {
+            clamp(speed, 0.25, 4.0)
+        } else {
+            clip_speed(clip)
+        };
+        let span = (clip.trim_out - clip.trim_in).max(MIN_CLIP_DURATION);
+        clip.speed = Some(next_speed);
+        clip.duration = (span / next_speed).max(MIN_CLIP_DURATION);
+    }
     if let Some(mute) = patch.mute_embedded_audio {
         clip.mute_embedded_audio = Some(mute);
     }
@@ -325,9 +351,10 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(duration) = patch.duration {
         let valid_duration = finite_or(duration, original.duration);
-        let max_duration = MIN_CLIP_DURATION.max(source_duration - clip.trim_in);
+        let speed = clip_speed(clip);
+        let max_duration = MIN_CLIP_DURATION.max((source_duration - clip.trim_in) / speed);
         clip.duration = clamp(valid_duration, MIN_CLIP_DURATION, max_duration);
-        clip.trim_out = clip.trim_in + clip.duration;
+        clip.trim_out = clip.trim_in + clip.duration * speed;
     }
     if patch.trim_in.is_some() || patch.trim_out.is_some() {
         let raw_in = finite_or(clip.trim_in, original.trim_in);
@@ -340,7 +367,7 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
         let max_trim_in = (limit - MIN_CLIP_DURATION).max(0.0);
         clip.trim_in = clamp(raw_in, 0.0, max_trim_in);
         clip.trim_out = clamp(raw_out, clip.trim_in + MIN_CLIP_DURATION, source_duration);
-        clip.duration = clip.trim_out - clip.trim_in;
+        clip.duration = (clip.trim_out - clip.trim_in) / clip_speed(clip);
     }
 
     let touches_fade = patch.fade_in.is_some()

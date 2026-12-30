@@ -100,6 +100,10 @@ pub struct TimelineClip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserve_pitch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mute_embedded_audio: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_group_id: Option<String>,

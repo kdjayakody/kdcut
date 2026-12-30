@@ -25,5 +25,6 @@ describe('clip transform helpers', () => {
     expect(sourceTimeForClip(clip, 1)).toBe(2)
     expect(sourceTimeForClip({ ...clip, reversed: true }, 1)).toBe(6)
     expect(sourceTimeForClip({ ...clip, reversed: true }, 3)).toBe(4)
+    expect(sourceTimeForClip({ ...clip, speed: 2 }, 2)).toBe(clip.trimIn + 2)
   })
 })

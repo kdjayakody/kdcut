@@ -4,6 +4,7 @@ import { drawDemoFrame } from '../lib/demo'
 import { effectiveOpacity } from '../lib/fade'
 import { loadMediaBlob } from '../lib/idb'
 import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../lib/reverseAudio'
+import { clipPreservePitch, clipSpeed } from '../lib/clipSpeed'
 import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from '../lib/transform'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
@@ -264,6 +265,7 @@ export class MediaRuntime {
     try {
       const source = this.audioCtx.createBufferSource()
       source.buffer = reversed
+      source.playbackRate.value = clipSpeed(clip)
       source.connect(graph.gain)
       source.start(0, Math.min(offset, Math.max(0, reversed.duration - 0.001)))
       this.reverseVoices.set(clip.id, {
@@ -342,7 +344,8 @@ export class MediaRuntime {
         if (active) {
           activeMedia.add(`v:${clip.id}`)
           const reverse = (playing && playbackRate < 0) || Boolean(clip.reversed)
-          const targetRate = playbackRate > 0 ? playbackRate : 1
+          const targetRate = (playbackRate > 0 ? playbackRate : 1) * clipSpeed(clip)
+          video.preservesPitch = clipPreservePitch(clip)
           if (video.playbackRate !== targetRate) video.playbackRate = targetRate
           const threshold = playing && !reverse ? 0.18 * Math.max(1, playbackRate) : 0.001
           if (
@@ -379,7 +382,8 @@ export class MediaRuntime {
         if (active) {
           activeMedia.add(`a:${clip.id}`)
           const reverse = (playing && playbackRate < 0) || Boolean(clip.reversed)
-          const targetRate = playbackRate > 0 ? playbackRate : 1
+          const targetRate = (playbackRate > 0 ? playbackRate : 1) * clipSpeed(clip)
+          audio.preservesPitch = clipPreservePitch(clip)
           if (audio.playbackRate !== targetRate) audio.playbackRate = targetRate
           const threshold = playing && !reverse ? 0.18 * Math.max(1, playbackRate) : 0.001
           if (

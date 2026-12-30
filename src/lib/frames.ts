@@ -27,18 +27,19 @@ export function minClipDuration(fps?: number): number {
   return Math.max(MIN_CLIP_DURATION, 1 / fps)
 }
 
-export function normalizeClipTimes<T extends { start: number; duration: number; trimIn: number; trimOut: number }>(
+export function normalizeClipTimes<T extends { start: number; duration: number; trimIn: number; trimOut: number; speed?: number }>(
   clip: T,
   fps: number,
 ): T {
   const start = Math.max(0, snapToFrame(clip.start, fps))
   const duration = Math.max(minClipDuration(fps), snapToFrame(clip.duration, fps))
   const trimIn = Math.max(0, snapToFrame(clip.trimIn, fps))
+  const speed = Number.isFinite(clip.speed) ? Math.min(4, Math.max(0.25, clip.speed ?? 1)) : 1
   return {
     ...clip,
     start,
     duration,
     trimIn,
-    trimOut: trimIn + duration,
+    trimOut: trimIn + duration * speed,
   }
 }

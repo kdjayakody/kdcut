@@ -40,6 +40,7 @@ export function fittedRect(
 
 export function sourceTimeForClip(clip: TimelineClip, playhead: number): number {
   const local = playhead - clip.start
-  if (clip.reversed) return Math.max(0, clip.trimOut - local)
-  return clip.trimIn + local
+  const speed = Number.isFinite(clip.speed) ? Math.min(4, Math.max(0.25, clip.speed ?? 1)) : 1
+  if (clip.reversed) return Math.max(0, clip.trimOut - local * speed)
+  return clip.trimIn + local * speed
 }
