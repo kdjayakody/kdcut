@@ -2,7 +2,15 @@ import { clamp } from './time'
 import type { ClipKind, TimelineClip } from '../types'
 
 export function supportsVisualFade(kind: ClipKind): boolean {
-  return kind !== 'audio'
+  return kind === 'video' || kind === 'audio' || kind === 'image' || kind === 'text' || kind === 'generated'
+}
+
+/** Gain multiplier from clip fade-in and fade-out, independent of opacity. */
+export function fadeGain(
+  clip: Pick<TimelineClip, 'start' | 'duration' | 'fadeIn' | 'fadeOut' | 'fadeInRange' | 'fadeOutRange'>,
+  playhead: number,
+): number {
+  return effectiveOpacity({ ...clip, opacity: 1 }, playhead)
 }
 
 export function clampFadeDuration(value: number | undefined, max: number): number {

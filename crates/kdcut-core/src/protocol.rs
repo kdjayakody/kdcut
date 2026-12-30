@@ -223,6 +223,24 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("multicamAngle").and_then(Value::as_f64) {
         patch.multicam_angle = Some(v);
     }
+    if let Some(v) = value.get("flipH").and_then(Value::as_bool) {
+        patch.flip_h = Some(v);
+    }
+    if let Some(v) = value.get("flipV").and_then(Value::as_bool) {
+        patch.flip_v = Some(v);
+    }
+    if let Some(v) = value.get("brightness").and_then(Value::as_f64) {
+        patch.brightness = Some(v);
+    }
+    if let Some(v) = value.get("contrast").and_then(Value::as_f64) {
+        patch.contrast = Some(v);
+    }
+    if let Some(v) = value.get("saturation").and_then(Value::as_f64) {
+        patch.saturation = Some(v);
+    }
+    if let Some(v) = value.get("grayscale").and_then(Value::as_f64) {
+        patch.grayscale = Some(v);
+    }
     patch
 }
 

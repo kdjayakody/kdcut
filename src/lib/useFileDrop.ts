@@ -1,4 +1,5 @@
 import { useState, type DragEvent } from 'react'
+import { filesFromDrop } from './folderImport'
 import { useProjectStore } from '../store/projectStore'
 
 /** Drag handlers that import dropped files, and whether files are over the target. */
@@ -21,7 +22,7 @@ export function useFileDrop() {
       onDrop: (event: DragEvent<HTMLElement>) => {
         event.preventDefault()
         setDragging(false)
-        void importFiles(event.dataTransfer.files)
+        void filesFromDrop(event.dataTransfer).then((result) => importFiles(result.files, { skipped: result.skipped }))
       },
     },
   }

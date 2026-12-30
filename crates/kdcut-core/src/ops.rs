@@ -222,6 +222,12 @@ pub struct ClipPatch {
     pub stabilize_cache: Option<Option<String>>,
     pub multicam_group_id: Option<Option<String>>,
     pub multicam_angle: Option<f64>,
+    pub flip_h: Option<bool>,
+    pub flip_v: Option<bool>,
+    pub brightness: Option<f64>,
+    pub contrast: Option<f64>,
+    pub saturation: Option<f64>,
+    pub grayscale: Option<f64>,
 }
 
 pub fn update_clip(
@@ -419,6 +425,24 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(angle) = patch.multicam_angle {
         clip.multicam_angle = Some(angle.max(0.0));
+    }
+    if let Some(value) = patch.flip_h {
+        clip.flip_h = Some(value);
+    }
+    if let Some(value) = patch.flip_v {
+        clip.flip_v = Some(value);
+    }
+    if let Some(value) = patch.brightness {
+        clip.brightness = Some(clamp(value, -1.0, 1.0));
+    }
+    if let Some(value) = patch.contrast {
+        clip.contrast = Some(clamp(value, 0.0, 2.0));
+    }
+    if let Some(value) = patch.saturation {
+        clip.saturation = Some(clamp(value, 0.0, 2.0));
+    }
+    if let Some(value) = patch.grayscale {
+        clip.grayscale = Some(clamp(value, 0.0, 1.0));
     }
     if let Some(trim_in) = patch.trim_in {
         clip.trim_in = trim_in;

@@ -142,8 +142,10 @@ export default function App() {
         return
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'v') {
-        event.preventDefault()
-        pasteClipboard()
+        if (useProjectStore.getState().clipboard.length > 0) {
+          event.preventDefault()
+          pasteClipboard()
+        }
         return
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
@@ -274,8 +276,22 @@ export default function App() {
         }
       }
     }
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName ?? ''
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target.isContentEditable)) return
+      if (useProjectStore.getState().clipboard.length > 0) return
+      const files = Array.from(event.clipboardData?.files ?? [])
+      if (files.length === 0) return
+      event.preventDefault()
+      void useProjectStore.getState().importFiles(files, { placeAtPlayhead: true })
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('paste', onPaste)
+    }
   }, [addMarker, copySelected, deleteMarker, deleteSelected, duplicateSelected, jumpToEditPoint, jumpToNextMarker, jumpToPrevMarker, mobileSheet, pasteClipboard, pausePlayback, phone, previewRate, redo, selectedMarkerId, setPreviewRate, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay, undo])
 
   if (!hydrated) {

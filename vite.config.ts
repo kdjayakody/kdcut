@@ -45,6 +45,8 @@ export default defineConfig({
       workbox: {
         cacheId: 'kdcut',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,webmanifest,woff2,webm}'],
+        // The WASM engine is larger than Workbox's 2 MiB default, so raise the cap to keep offline reload working.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
     }),
   ],

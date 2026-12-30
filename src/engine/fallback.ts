@@ -124,6 +124,12 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     else delete next.multicamGroupId
   }
   if (patch.multicamAngle !== undefined) next.multicamAngle = Number.isFinite(patch.multicamAngle) ? Math.max(0, patch.multicamAngle) : clip.multicamAngle
+  if (patch.flipH !== undefined) next.flipH = Boolean(patch.flipH)
+  if (patch.flipV !== undefined) next.flipV = Boolean(patch.flipV)
+  if (patch.brightness !== undefined) next.brightness = Number.isFinite(patch.brightness) ? clamp(patch.brightness, -1, 1) : clip.brightness
+  if (patch.contrast !== undefined) next.contrast = Number.isFinite(patch.contrast) ? clamp(patch.contrast, 0, 2) : clip.contrast
+  if (patch.saturation !== undefined) next.saturation = Number.isFinite(patch.saturation) ? clamp(patch.saturation, 0, 2) : clip.saturation
+  if (patch.grayscale !== undefined) next.grayscale = Number.isFinite(patch.grayscale) ? clamp(patch.grayscale, 0, 1) : clip.grayscale
   if (patch.voice !== undefined) next.voice = patch.voice
   if (patch.linkGroupId !== undefined) {
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId

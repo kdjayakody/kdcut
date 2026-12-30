@@ -29,12 +29,12 @@ function makeClip(overrides: Partial<TimelineClip> = {}): TimelineClip {
 }
 
 describe('fade helpers', () => {
-  it('enables visual fades only for non-audio clips', () => {
+  it('enables fades for picture and audio clips', () => {
     expect(supportsVisualFade('video')).toBe(true)
     expect(supportsVisualFade('image')).toBe(true)
     expect(supportsVisualFade('text')).toBe(true)
     expect(supportsVisualFade('generated')).toBe(true)
-    expect(supportsVisualFade('audio')).toBe(false)
+    expect(supportsVisualFade('audio')).toBe(true)
   })
 
   it('clamps individual fade durations safely', () => {
@@ -147,14 +147,14 @@ describe('fade state, undo/redo, and persistence', () => {
     expect(useProjectStore.getState().past).toHaveLength(0)
   })
 
-  it('clamps drag handle fade updates via setClipFade and ignores audio clips', () => {
+  it('clamps drag handle fade updates via setClipFade, including audio clips', () => {
     useProjectStore.getState().setClipFade('clip_1', 'in', 2)
     useProjectStore.getState().setClipFade('clip_1', 'out', 10)
     expect(useProjectStore.getState().clips[0]).toMatchObject({ fadeIn: 2, fadeOut: 3 })
 
     useProjectStore.setState({ clips: [makeClip({ id: 'aud_1', kind: 'audio', trackId: 'track_audio' })] })
     useProjectStore.getState().setClipFade('aud_1', 'in', 1)
-    expect(useProjectStore.getState().clips[0].fadeIn).toBeUndefined()
+    expect(useProjectStore.getState().clips[0].fadeIn).toBe(1)
   })
 
   it('clamps fades when trimming or splitting clips', () => {

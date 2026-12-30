@@ -6,6 +6,11 @@ import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } fr
 import { defaultExportFileName, formatByteSize, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
 import { exportMenuHint, markedExportRange } from '../lib/exportRange'
 import { pickRecorderMimeType } from '../lib/mime'
+import { validateCanvasSize } from '../lib/canvasSize'
+import { estimateRemainingMs, formatElapsed } from '../lib/exportProgress'
+import { exportMarkers, youtubeChapterWarnings, type MarkerExportFormat } from '../lib/markerExport'
+import { collectSystemCheck, formatSystemCheck } from '../lib/systemCheck'
+import { loadLocale, saveLocale, t, type Locale } from '../lib/i18n'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
 import { ExportDialog } from './ExportDialog'
@@ -15,6 +20,17 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [animationEstimates, setAnimationEstimates] = useState<{ gif: number | null; webp: number | null }>({ gif: null, webp: null })
+  const [customOpen, setCustomOpen] = useState(false)
+  const [customWidth, setCustomWidth] = useState('1280')
+  const [customHeight, setCustomHeight] = useState('720')
+  const [customError, setCustomError] = useState<string | null>(null)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [aboutText, setAboutText] = useState('')
+  const [markerExportOpen, setMarkerExportOpen] = useState(false)
+  const [locale, setLocale] = useState<Locale>(loadLocale)
+  const [exportStartedAt, setExportStartedAt] = useState<number | null>(null)
+  const [now, setNow] = useState(0)
+  const exportAbort = useRef<AbortController | null>(null)
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -41,6 +57,22 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   const setStatusMessage = useProjectStore((state) => state.setStatusMessage)
 
   const exporting = exportProgress !== null
+  useEffect(() => {
+    if (!exporting) return
+    const timer = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [exporting])
+  useEffect(() => {
+    if (!exporting) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        exportAbort.current?.abort()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [exporting])
   const disabled = exporting || Boolean(busyLabel)
   const menuVisible = exportMenuOpen && !disabled
   const activePresetId =
@@ -113,6 +145,9 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     setPlaying(false)
     setBusyLabel('Exporting locally…')
     setExportProgress(0)
+    setExportStartedAt(Date.now())
+    const controller = new AbortController()
+    exportAbort.current = controller
     try {
       const useMarks = rangeMode !== 'full' && exportRange.marked
       const rangeStart = useMarks ? exportRange.start : 0
@@ -139,14 +174,17 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         fileName: settings
           ? sanitizeExportFileName(settings.fileName, settings.container)
           : undefined,
+        signal: controller.signal,
         onProgress: setExportProgress,
       })
       downloadBlob(result.blob, result.filename)
       setStatusMessage(`Exported ${result.filename}`)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Export failed'
-      setStatusMessage(message)
+      setStatusMessage(message === 'Export cancelled' ? 'Export cancelled' : message)
     } finally {
+      exportAbort.current = null
+      setExportStartedAt(null)
       setBusyLabel(null)
       setExportProgress(null)
     }
@@ -350,9 +388,16 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
           className="preset-select"
           data-testid="aspect-preset"
           aria-label="Aspect ratio preset"
-          value={activePresetId}
+          value={ASPECT_PRESETS.some((preset) => preset.width === width && preset.height === height) ? activePresetId : 'custom'}
           disabled={exporting}
           onChange={(event) => {
+            if (event.target.value === 'custom') {
+              setCustomWidth(String(width))
+              setCustomHeight(String(height))
+              setCustomError(null)
+              setCustomOpen(true)
+              return
+            }
             const preset = ASPECT_PRESETS.find((item) => item.id === event.target.value)
             if (preset) setCanvasSize(preset.width, preset.height)
           }}
@@ -362,7 +407,28 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
               {phone ? preset.shortLabel : preset.label}
             </option>
           ))}
+          <option value="custom">{t(locale, 'customSize')} {width}×{height}</option>
         </select>
+        <select
+          id="ui-locale"
+          name="ui-locale"
+          className="preset-select"
+          aria-label={t(locale, 'language')}
+          value={locale}
+          onChange={(event) => {
+            const next = event.target.value as Locale
+            setLocale(next)
+            saveLocale(next)
+          }}
+        >
+          <option value="en">{t(locale, 'english')}</option>
+          <option value="si">{t(locale, 'sinhala')}</option>
+        </select>
+        <button type="button" className="btn btn-quiet" data-testid="system-check" onClick={() => {
+          setAboutOpen(true)
+          void collectSystemCheck().then((lines) => setAboutText(formatSystemCheck(lines)))
+        }}>{t(locale, 'about')}</button>
+        <button type="button" className="btn btn-quiet" data-testid="export-markers" onClick={() => setMarkerExportOpen(true)}>Markers</button>
         <select
           id="project-fps"
           name="project-fps"
@@ -405,7 +471,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
             disabled={disabled}
           >
             <Icon name="export" />
-            Export
+            {t(locale, 'export')}
           </button>
           {menuVisible ? (
             <div
@@ -529,6 +595,90 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
           ) : null}
         </div>
       </div>
+      {exporting ? (
+        <div className="export-progress-chip" data-testid="export-progress-chip">
+          <span>{Math.round((exportProgress ?? 0) * 100)}%</span>
+          <span>{formatElapsed(exportStartedAt ? now - exportStartedAt : 0)}</span>
+          {(() => {
+            const remain = estimateRemainingMs(exportStartedAt ? now - exportStartedAt : 0, exportProgress ?? 0)
+            return remain === null ? null : <span>~{formatElapsed(remain)} left</span>
+          })()}
+          <button type="button" className="btn btn-quiet" data-testid="cancel-export" onClick={() => exportAbort.current?.abort()}>
+            {t(locale, 'cancelExport')}
+          </button>
+        </div>
+      ) : null}
+      {customOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <form
+            className="modal-card"
+            data-testid="custom-size-dialog"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const nextWidth = Number(customWidth)
+              const nextHeight = Number(customHeight)
+              const error = validateCanvasSize(nextWidth, nextHeight)
+              if (error) {
+                setCustomError(error)
+                return
+              }
+              setCanvasSize(nextWidth, nextHeight)
+              setCustomOpen(false)
+            }}
+          >
+            <h2>Custom canvas size</h2>
+            <label className="field" htmlFor="custom-width">Width
+              <input id="custom-width" name="custom-width" type="number" value={customWidth} onChange={(event) => setCustomWidth(event.target.value)} />
+            </label>
+            <label className="field" htmlFor="custom-height">Height
+              <input id="custom-height" name="custom-height" type="number" value={customHeight} onChange={(event) => setCustomHeight(event.target.value)} />
+            </label>
+            {customError ? <p className="hint">{customError}</p> : null}
+            <div className="empty-actions">
+              <button type="submit" className="btn btn-primary">Apply</button>
+              <button type="button" className="btn" onClick={() => setCustomOpen(false)}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+      {aboutOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <div className="modal-card" data-testid="system-check-dialog" role="dialog" aria-label="System check">
+            <h2>System check</h2>
+            <pre className="system-check-report">{aboutText || 'Checking this browser…'}</pre>
+            <div className="empty-actions">
+              <button type="button" className="btn btn-primary" onClick={() => void navigator.clipboard.writeText(aboutText)}>Copy report</button>
+              <button type="button" className="btn" onClick={() => setAboutOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {markerExportOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <div className="modal-card" data-testid="marker-export-dialog" role="dialog" aria-label="Export markers">
+            <h2>Export markers</h2>
+            {youtubeChapterWarnings(useProjectStore.getState().markers).map((warning) => (
+              <p key={warning} className="hint">{warning}</p>
+            ))}
+            {(['youtube', 'csv', 'text'] as MarkerExportFormat[]).map((format) => (
+              <button
+                key={format}
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const text = exportMarkers(useProjectStore.getState().markers, format, frameRate)
+                  void navigator.clipboard.writeText(text)
+                  downloadBlob(new Blob([text], { type: 'text/plain' }), `markers.${format === 'csv' ? 'csv' : 'txt'}`)
+                  setStatusMessage('Exported markers')
+                }}
+              >
+                {format === 'youtube' ? 'YouTube chapters' : format === 'csv' ? 'CSV' : 'Plain text'}
+              </button>
+            ))}
+            <button type="button" className="btn" onClick={() => setMarkerExportOpen(false)}>Close</button>
+          </div>
+        </div>
+      ) : null}
       <ExportDialog
         open={exportDialogOpen}
         projectName={projectName}
