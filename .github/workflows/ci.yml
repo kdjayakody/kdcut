@@ -26,5 +26,6 @@ jobs:
       - run: cargo test --workspace
       - run: npm ci
       - run: npm run lint
+      - run: npm run build:wasm
       - run: npm test
       - run: npm run build
