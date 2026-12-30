@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createId } from '../lib/ids'
-import { clampClipVolume } from '../lib/audioMix'
+import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
 import { generateSampleVideoBlob } from '../lib/demo'
 import { importMediaBlob, importMediaFile } from '../lib/media'
@@ -632,6 +632,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         }
         if (patch.volume !== undefined) {
           next.volume = Number.isFinite(patch.volume) ? clampClipVolume(patch.volume) : clip.volume
+        }
+        if (patch.channels !== undefined) {
+          next.channels = isChannelMode(patch.channels) ? patch.channels : clip.channels
         }
         if (patch.opacity !== undefined) {
           next.opacity = Number.isFinite(patch.opacity) ? clamp(patch.opacity, 0, 1) : clip.opacity

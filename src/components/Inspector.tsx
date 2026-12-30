@@ -332,6 +332,26 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
               <section className="group">
                 <h3>Sound</h3>
                 <VolumeField value={clip.volume} onChange={(volume, session) => updateClip(clip.id, { volume }, session)} />
+                {asset?.channelCount === 1 ? (
+                  <p className="hint">This source is mono, so channel mapping is not needed.</p>
+                ) : (
+                  <label className="field" htmlFor="clip-channels">
+                    Channels
+                    <select
+                      id="clip-channels"
+                      name="clip-channels"
+                      data-testid="clip-channels"
+                      value={clip.channels ?? 'stereo'}
+                      onChange={(event) => updateClip(clip.id, { channels: event.target.value as typeof clip.channels })}
+                    >
+                      <option value="stereo">Stereo</option>
+                      <option value="mono">Mono mix (L+R)</option>
+                      <option value="left">Left only</option>
+                      <option value="right">Right only</option>
+                      <option value="swap">Swap L/R</option>
+                    </select>
+                  </label>
+                )}
               </section>
             ) : null}
             {clip.kind !== 'audio' ? (

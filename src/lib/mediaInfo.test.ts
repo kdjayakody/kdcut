@@ -76,6 +76,7 @@ describe('buildMediaInfo', () => {
       'Frame rate',
       'Video codec',
       'Audio codec',
+      'Channels',
     ])
   })
 

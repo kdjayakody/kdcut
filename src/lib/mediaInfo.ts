@@ -84,9 +84,12 @@ export function buildMediaInfo(asset: MediaAsset): MediaInfoRow[] {
   if (asset.kind !== 'image') {
     rows.push({ label: 'Audio codec', value: parseCodecs(asset.mimeType).audio })
   }
-  if (asset.kind === 'audio') {
-    rows.push({ label: 'Sample rate', value: UNKNOWN })
-    rows.push({ label: 'Channels', value: UNKNOWN })
+  if (asset.kind === 'audio' || asset.kind === 'video') {
+    if (asset.kind === 'audio') rows.push({ label: 'Sample rate', value: UNKNOWN })
+    rows.push({
+      label: 'Channels',
+      value: asset.channelCount === undefined ? UNKNOWN : String(asset.channelCount),
+    })
   }
   return rows
 }

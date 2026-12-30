@@ -322,6 +322,20 @@ it('keeps the out point when editing only the in point of a split clip', () => {
   expect(useProjectStore.getState().clips[0]).toMatchObject({ trimIn: 2, trimOut: 3 })
 })
 
+it('keeps channel mapping through split, paste, and undo', () => {
+  seedStore([sampleVideoAsset], [{ ...sampleVideoClip, channels: 'left' }], 2)
+  useProjectStore.getState().splitSelected()
+  expect(useProjectStore.getState().clips.every((clip) => clip.channels === 'left')).toBe(true)
+  useProjectStore.getState().copySelected()
+  useProjectStore.getState().pasteClipboard()
+  expect(useProjectStore.getState().clips.filter((clip) => clip.channels === 'left').length).toBeGreaterThan(1)
+  useProjectStore.getState().undo()
+  useProjectStore.getState().updateClip('clip_1', { channels: 'swap' })
+  expect(useProjectStore.getState().clips.find((clip) => clip.id === 'clip_1')?.channels).toBe('swap')
+  useProjectStore.getState().undo()
+  expect(useProjectStore.getState().clips.find((clip) => clip.id === 'clip_1')?.channels).toBe('left')
+})
+
 it('keeps preview rate when starting playback and ignores unknown rates', () => {
   seedStore([sampleVideoAsset], [sampleVideoClip])
   useProjectStore.getState().setPreviewRate(1.5)

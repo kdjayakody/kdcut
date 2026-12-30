@@ -33,6 +33,19 @@ function waitForEvent(
   })
 }
 
+async function probeChannelCount(blob: Blob): Promise<number | undefined> {
+  if (typeof AudioContext === 'undefined') return undefined
+  const ctx = new AudioContext()
+  try {
+    const buffer = await ctx.decodeAudioData((await blob.arrayBuffer()).slice(0))
+    return buffer.numberOfChannels
+  } catch {
+    return undefined
+  } finally {
+    void ctx.close().catch(() => undefined)
+  }
+}
+
 async function containerDurationOf(blob: Blob): Promise<number | null> {
   const type = blob.type.toLowerCase()
   if (!type.includes('webm') && !type.includes('matroska')) return null
@@ -93,6 +106,7 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
   let duration = DEFAULT_IMAGE_DURATION
   let width: number | undefined
   let height: number | undefined
+  let channelCount: number | undefined
 
   try {
     if (kind === 'video') {
@@ -107,6 +121,10 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
       const meta = await probeImage(objectUrl)
       width = meta.width
       height = meta.height
+    }
+
+    if (kind !== 'image') {
+      channelCount = await probeChannelCount(file)
     }
 
     await saveMediaBlob({
@@ -128,6 +146,7 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
     duration,
     width,
     height,
+    channelCount,
     objectUrl,
     size: file.size,
   }

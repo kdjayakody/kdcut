@@ -10,6 +10,7 @@ export interface MediaAsset {
   duration: number
   width?: number
   height?: number
+  channelCount?: number
   objectUrl: string
   size: number
 }
@@ -18,6 +19,8 @@ export interface Track {
   id: string
   kind: TrackKind
   name: string
+  muted?: boolean
+  solo?: boolean
 }
 
 export interface TimelineMarker {
@@ -38,6 +41,7 @@ export interface TimelineClip {
   trimIn: number
   trimOut: number
   volume: number
+  channels?: 'stereo' | 'mono' | 'left' | 'right' | 'swap'
   opacity: number
   fadeInRange?: [number, number]
   fadeOutRange?: [number, number]
