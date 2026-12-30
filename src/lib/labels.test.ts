@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLIP_LABELS, clipLabelFor, contrastRatio, labelTextColor, relativeLuminance } from './labels'
+import { CLIP_LABELS, clipLabelFor, clipLabelName, contrastRatio, labelTextColor, relativeLuminance, sanitizeLabelNames } from './labels'
 
 describe('clip labels', () => {
   it('keeps text readable on every palette colour', () => {
@@ -28,5 +28,11 @@ describe('clip labels', () => {
   it('picks dark text for a light colour', () => {
     expect(labelTextColor('#fde68a')).toBe('#111827')
     expect(labelTextColor('#111827')).toBe('#ffffff')
+  })
+
+  it('uses custom label names and ignores unknown ids', () => {
+    expect(clipLabelName('#b91c1c', { red: 'A-roll' })).toBe('A-roll')
+    expect(clipLabelName('#b91c1c')).toBe('Red')
+    expect(sanitizeLabelNames({ red: '  Music  ', nope: 'x' })).toEqual({ red: 'Music' })
   })
 })

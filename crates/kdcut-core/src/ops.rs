@@ -222,6 +222,8 @@ pub struct ClipPatch {
     pub stabilize_cache: Option<Option<String>>,
     pub multicam_group_id: Option<Option<String>>,
     pub multicam_angle: Option<f64>,
+    pub disabled: Option<bool>,
+    pub group_id: Option<Option<String>>,
 }
 
 pub fn update_clip(
@@ -419,6 +421,12 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(angle) = patch.multicam_angle {
         clip.multicam_angle = Some(angle.max(0.0));
+    }
+    if let Some(disabled) = patch.disabled {
+        clip.disabled = Some(disabled);
+    }
+    if let Some(group) = &patch.group_id {
+        clip.group_id = group.clone();
     }
     if let Some(trim_in) = patch.trim_in {
         clip.trim_in = trim_in;

@@ -59,3 +59,20 @@ export function clipLabelFor(hex: string | undefined): ClipLabel | undefined {
   const wanted = hex.toLowerCase()
   return CLIP_LABELS.find((label) => label.hex.toLowerCase() === wanted)
 }
+
+export function clipLabelName(hex: string | undefined, names?: Record<string, string>): string {
+  const label = clipLabelFor(hex)
+  if (!label) return 'Unlabelled'
+  const custom = names?.[label.id]?.trim()
+  return custom || label.name
+}
+
+export function sanitizeLabelNames(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const next: Record<string, string> = {}
+  for (const label of CLIP_LABELS) {
+    const raw = (value as Record<string, unknown>)[label.id]
+    if (typeof raw === 'string' && raw.trim()) next[label.id] = raw.trim().slice(0, 40)
+  }
+  return Object.keys(next).length > 0 ? next : undefined
+}

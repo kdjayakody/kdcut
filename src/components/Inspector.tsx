@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react'
 import { formatVolumeLabel, MAX_CLIP_VOLUME, snapVolumeDetent } from '../lib/audioMix'
-import { CLIP_LABELS } from '../lib/labels'
+import { CLIP_LABELS, clipLabelName } from '../lib/labels'
+import { clipDisplayName } from '../lib/clipDisplay'
 import { formatClipSeconds } from '../lib/frames'
 import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
@@ -242,6 +243,54 @@ function ClipTools({ clip }: { clip: NonNullable<ReturnType<typeof selectInspect
   )
 }
 
+function MultiSelectionSummary({
+  clips,
+  onPatch,
+  onDisable,
+  onGroup,
+  onUngroup,
+}: {
+  clips: Array<{ id: string; kind: string; opacity: number; volume: number; disabled?: boolean }>
+  onPatch: (patch: { opacity?: number; volume?: number }, session?: symbol) => void
+  onDisable: () => void
+  onGroup: () => void
+  onUngroup: () => void
+}) {
+  const counts = clips.reduce<Record<string, number>>((acc, clip) => {
+    acc[clip.kind] = (acc[clip.kind] ?? 0) + 1
+    return acc
+  }, {})
+  const opacity = clips.every((clip) => clip.opacity === clips[0]?.opacity) ? clips[0]?.opacity ?? 1 : null
+  const volume = clips.every((clip) => clip.volume === clips[0]?.volume) ? clips[0]?.volume ?? 1 : null
+  return (
+    <>
+      <div className="selection-head">
+        <div>
+          <div className="selection-name" data-testid="multi-selection-summary">{clips.length} clips selected</div>
+          <div className="asset-meta">
+            {Object.entries(counts).map(([kind, count]) => `${count} ${kind}`).join(', ')}
+          </div>
+        </div>
+      </div>
+      <PercentField
+        label={opacity === null ? 'Opacity (mixed)' : 'Opacity'}
+        value={opacity ?? 1}
+        onChange={(value, editSession) => onPatch({ opacity: value }, editSession)}
+      />
+      <VolumeField
+        value={volume ?? 1}
+        onChange={(value, editSession) => onPatch({ volume: value }, editSession)}
+      />
+      {opacity === null || volume === null ? <p className="hint">Mixed values are shown as the first clip until you edit them.</p> : null}
+      <div className="field-pair">
+        <button type="button" className="btn" onClick={onDisable}>Disable / enable</button>
+        <button type="button" className="btn" onClick={onGroup}>Group</button>
+        <button type="button" className="btn" onClick={onUngroup}>Ungroup</button>
+      </div>
+    </>
+  )
+}
+
 function ProjectSummary() {
   const width = useProjectStore((state) => state.width)
   const height = useProjectStore((state) => state.height)
@@ -327,6 +376,16 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
     updateClip(id, patch, clipSession.current)
   }
   const clip = useProjectStore(selectInspectorClip)
+  const selectedClipIds = useProjectStore((state) => state.selectedClipIds)
+  const clips = useProjectStore((state) => state.clips)
+  const labelNames = useProjectStore((state) => state.labelNames)
+  const renameClip = useProjectStore((state) => state.renameClip)
+  const toggleClipDisabled = useProjectStore((state) => state.toggleClipDisabled)
+  const selectClipsByLabel = useProjectStore((state) => state.selectClipsByLabel)
+  const setLabelName = useProjectStore((state) => state.setLabelName)
+  const updateSelectedClips = useProjectStore((state) => state.updateSelectedClips)
+  const groupSelected = useProjectStore((state) => state.groupSelected)
+  const ungroupSelected = useProjectStore((state) => state.ungroupSelected)
   const playhead = useProjectStore((state) => state.playhead)
   const setClipKeyframes = useProjectStore((state) => state.setClipKeyframes)
   const markers = useProjectStore((state) => state.markers)
@@ -444,14 +503,41 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
           <ProjectSummary />
           <TrackEffects />
           </>
+        ) : selectedClipIds.length > 1 ? (
+          <MultiSelectionSummary
+            clips={clips.filter((item) => selectedClipIds.includes(item.id))}
+            onPatch={updateSelectedClips}
+            onDisable={toggleClipDisabled}
+            onGroup={groupSelected}
+            onUngroup={ungroupSelected}
+          />
         ) : (
           <>
             <div className="selection-head">
               <Icon name={CLIP_KINDS[clip.kind].icon} />
               <div>
-                <div className="selection-name" title={clip.name}>{clip.name}</div>
-                <div className="asset-meta">{CLIP_KINDS[clip.kind].name}</div>
+                <div className="selection-name" title={clipDisplayName(clip, assets)}>{clipDisplayName(clip, assets)}</div>
+                <div className="asset-meta">{CLIP_KINDS[clip.kind].name}{clip.disabled ? ' · Disabled' : ''}{clip.groupId ? ' · Grouped' : ''}</div>
               </div>
+            </div>
+            <label className="field" htmlFor="clip-name">
+              Name
+              <input
+                id="clip-name"
+                name="clip-name"
+                data-testid="clip-name"
+                value={clip.name}
+                onFocus={startClipSession}
+                onBlur={endClipSession}
+                onChange={(event) => renameClip(clip.id, event.target.value, clipSession.current)}
+              />
+            </label>
+            <div className="field-pair">
+              <button type="button" className="btn" data-testid="toggle-clip-disabled" onClick={toggleClipDisabled}>
+                {clip.disabled ? 'Enable clip' : 'Disable clip'}
+              </button>
+              <button type="button" className="btn" data-testid="group-clips" onClick={groupSelected}>Group</button>
+              <button type="button" className="btn" data-testid="ungroup-clips" onClick={ungroupSelected}>Ungroup</button>
             </div>
             {asset ? <MediaInfo key={asset.id} asset={asset} /> : null}
             {clip.kind === 'text' ? (
@@ -790,11 +876,15 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                     <button
                       key={label.id}
                       type="button"
-                      title={label.name}
-                      aria-label={`Label ${label.name}`}
+                      title={clipLabelName(label.hex, labelNames)}
+                      aria-label={`Label ${clipLabelName(label.hex, labelNames)}`}
                       aria-pressed={clip.labelColor === label.hex}
                       data-testid={`clip-label-${label.id}`}
                       onClick={() => setClipLabelColor(label.hex)}
+                      onDoubleClick={() => {
+                        const next = window.prompt('Label name', clipLabelName(label.hex, labelNames))
+                        if (next !== null) setLabelName(label.id, next)
+                      }}
                       className="swatch"
                       style={{ background: label.hex }}
                     />
@@ -809,6 +899,10 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                     None
                   </button>
                 </div>
+                <button type="button" className="btn" data-testid="select-label-clips" onClick={selectClipsByLabel}>
+                  Select clips with this label
+                </button>
+                <p className="hint">Double-click a colour to rename that label.</p>
               </div>
             </section>
           </>

@@ -354,7 +354,12 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
           disabled={exporting}
           onChange={(event) => {
             const preset = ASPECT_PRESETS.find((item) => item.id === event.target.value)
-            if (preset) setCanvasSize(preset.width, preset.height)
+            if (preset) {
+              setCanvasSize(preset.width, preset.height)
+              if (!busyLabel && exportProgress === null) {
+                setStatusMessage(`Canvas set to ${preset.label}`)
+              }
+            }
           }}
         >
           {ASPECT_PRESETS.map((preset) => (

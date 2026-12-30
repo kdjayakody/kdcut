@@ -1,4 +1,5 @@
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
+import { sanitizeLabelNames } from './labels'
 import { clampFades, supportsVisualFade } from './fade'
 import { loadMediaBlob } from './idb'
 import type { MediaAsset, ProjectSnapshot, TimelineClip, TimelineMarker, Track } from '../types'
@@ -73,6 +74,7 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
       delete parsed.frameRate
     }
     if (parsed.ripple !== undefined) parsed.ripple = Boolean(parsed.ripple)
+    parsed.labelNames = sanitizeLabelNames(parsed.labelNames)
     if (parsed.timelineScrollLeft !== undefined) {
       const left = typeof parsed.timelineScrollLeft === 'string'
         ? Number(parsed.timelineScrollLeft)

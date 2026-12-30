@@ -156,6 +156,24 @@ export default function App() {
         redo()
         return
       }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault()
+        useProjectStore.getState().selectAllClips()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g') {
+        event.preventDefault()
+        if (event.shiftKey) useProjectStore.getState().ungroupSelected()
+        else useProjectStore.getState().groupSelected()
+        return
+      }
+      if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault()
+        const frame = 1 / useProjectStore.getState().frameRate
+        const step = event.shiftKey ? 1 : frame
+        useProjectStore.getState().nudgeSelected(event.key === 'ArrowLeft' ? -step : step)
+        return
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
       if (/^[1-9]$/.test(event.key) && useProjectStore.getState().clips.some((clip) => clip.multicamGroupId)) {
@@ -172,6 +190,23 @@ export default function App() {
       if ((event.key.toLowerCase() === 'a' || event.key === 'Escape') && useProjectStore.getState().tool !== 'select') {
         event.preventDefault()
         useProjectStore.getState().setTool('select')
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        useProjectStore.getState().clearSelection()
+        return
+      }
+      if (event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        if (event.shiftKey) useProjectStore.getState().splitAllAtPlayhead()
+        else useProjectStore.getState().splitSelected()
+        return
+      }
+      if (event.key.toLowerCase() === 'n') {
+        event.preventDefault()
+        const snapping = useProjectStore.getState().snapping
+        useProjectStore.getState().setSnapping(!snapping)
         return
       }
       if (event.key.toLowerCase() === 'i') {

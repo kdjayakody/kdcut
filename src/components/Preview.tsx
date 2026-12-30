@@ -5,6 +5,7 @@ import { collectNeighborFrames } from '../lib/neighborFrames'
 import { switchMulticamAngle } from '../lib/deviceActions'
 import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
+import { parseGotoTime } from '../lib/gotoTime'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
 import { AudioMeter } from './AudioMeter'
@@ -65,6 +66,10 @@ function EmptyState() {
 
 export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [gotoValue, setGotoValue] = useState('')
+  const [gotoError, setGotoError] = useState<string | null>(null)
   const width = useProjectStore((state) => state.width)
   const height = useProjectStore((state) => state.height)
   const clips = useProjectStore((state) => state.clips)
@@ -91,6 +96,15 @@ export function Preview() {
   const toggleMute = useProjectStore((state) => state.toggleMute)
   const stepFrame = useProjectStore((state) => state.stepFrame)
   const { dragging, dropHandlers } = useFileDrop()
+  const goToTime = useProjectStore((state) => state.goToTime)
+  const setStatusMessage = useProjectStore((state) => state.setStatusMessage)
+  const timelineScroll = useProjectStore((state) => state.setTimelineScrollLeft)
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === frameRef.current)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
 
   useEffect(() => {
     if (playing) return
@@ -227,7 +241,8 @@ export function Preview() {
     <section className="preview-column">
       <div className={`preview-stage ${dragging ? 'drop-active' : ''}`} {...dropHandlers}>
         <div
-          className="preview-frame"
+          ref={frameRef}
+          className={`preview-frame ${fullscreen ? 'fullscreen' : ''}`}
           style={{
             aspectRatio: `${width} / ${height}`,
             ['--preview-ratio' as string]: width / height,
@@ -277,6 +292,33 @@ export function Preview() {
           aria-label="Scrub playhead"
           aria-valuetext={formatTimecode(clampedPlayhead, frameRate)}
         />
+        <form
+          className="goto-time"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const parsed = parseGotoTime(gotoValue, { playhead, duration: totalDuration, fps: frameRate })
+            if (!parsed.ok) {
+              setGotoError(parsed.error)
+              setStatusMessage(parsed.error)
+              return
+            }
+            setGotoError(null)
+            goToTime(parsed.time)
+            timelineScroll(Math.max(0, parsed.time * useProjectStore.getState().pxPerSecond - 80))
+            setGotoValue('')
+          }}
+        >
+          <label className="sr-only" htmlFor="goto-time">Go to time</label>
+          <input
+            id="goto-time"
+            name="goto-time"
+            data-testid="goto-time"
+            value={gotoValue}
+            placeholder="Go to time"
+            aria-invalid={Boolean(gotoError)}
+            onChange={(event) => setGotoValue(event.target.value)}
+          />
+        </form>
         <div className="timecode" data-testid="timecode">
           <span>{formatTimecode(playhead, frameRate)}</span>
           <span className="timecode-total">
@@ -340,6 +382,22 @@ export function Preview() {
             onClick={toggleLoop}
           >
             <Icon name="loop" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon"
+            data-testid="fullscreen-preview"
+            aria-label={fullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+            aria-pressed={fullscreen}
+            title={fullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
+            onClick={() => {
+              const frame = frameRef.current
+              if (!frame) return
+              if (document.fullscreenElement === frame) void document.exitFullscreen()
+              else void frame.requestFullscreen()
+            }}
+          >
+            <Icon name="show" />
           </button>
           <label className="preview-rate">
             <span className="sr-only">Preview speed</span>

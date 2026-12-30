@@ -42,6 +42,11 @@ export interface Track {
   pan?: number
   role?: 'voice' | 'music'
   duck?: boolean
+  /** Optional track colour stripe from the clip label palette. */
+  color?: string
+  /** Timeline row height in CSS pixels. */
+  height?: number
+  collapsed?: boolean
 }
 
 export interface TimelineMarker {
@@ -80,6 +85,10 @@ export interface TimelineClip {
   color?: string
   /** Colour label of the clip block in the timeline (#231). */
   labelColor?: string
+  /** When true the clip stays on the timeline but is skipped in preview and export. */
+  disabled?: boolean
+  /** User group used to select, move and delete related clips together. */
+  groupId?: string
   x?: number
   y?: number
   scale?: number
@@ -138,6 +147,8 @@ export interface ProjectSnapshot {
   inPoint?: number | null
   outPoint?: number | null
   ripple?: boolean
+  /** Custom names for colour labels, keyed by palette id. */
+  labelNames?: Record<string, string>
 }
 
 export interface AspectPreset {

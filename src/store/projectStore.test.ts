@@ -833,3 +833,74 @@ describe('timeline keyboard jumps', () => {
     })
   })
 })
+
+describe('timeline keyboard and organisation edits', () => {
+  beforeEach(() => {
+    storage.clear()
+    seedStore(
+      [sampleVideoAsset, sampleImageAsset],
+      [
+        { ...sampleVideoClip, start: 0, duration: 4, trimOut: 4, labelColor: '#b91c1c' },
+        { ...sampleImageClip, start: 4, duration: 3, labelColor: '#b91c1c' },
+      ],
+      2,
+    )
+  })
+
+  it('selects every clip and clears the selection', () => {
+    useProjectStore.getState().selectAllClips()
+    expect(useProjectStore.getState().selectedClipIds).toHaveLength(2)
+    useProjectStore.getState().clearSelection()
+    expect(useProjectStore.getState().selectedClipIds).toEqual([])
+  })
+
+  it('nudges the selection without moving before zero and undoes as one step', () => {
+    useProjectStore.getState().selectAllClips()
+    useProjectStore.getState().nudgeSelected(-1)
+    expect(useProjectStore.getState().clips.map((clip) => clip.start)).toEqual([0, 4])
+    useProjectStore.getState().nudgeSelected(1)
+    expect(useProjectStore.getState().clips.map((clip) => clip.start)).toEqual([1, 5])
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().clips.map((clip) => clip.start)).toEqual([0, 4])
+  })
+
+  it('splits every unlocked clip under the playhead as one undo step', () => {
+    useProjectStore.getState().splitAllAtPlayhead()
+    expect(useProjectStore.getState().clips.length).toBeGreaterThan(2)
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().clips).toHaveLength(2)
+  })
+
+  it('selects clips that share a colour label', () => {
+    useProjectStore.getState().selectClip(sampleVideoClip.id)
+    useProjectStore.getState().selectClipsByLabel()
+    expect(useProjectStore.getState().selectedClipIds.sort()).toEqual(['clip_1', 'clip_img'].sort())
+  })
+
+  it('disables clips, groups them and restores both with undo', () => {
+    useProjectStore.getState().selectAllClips()
+    useProjectStore.getState().toggleClipDisabled()
+    expect(useProjectStore.getState().clips.every((clip) => clip.disabled)).toBe(true)
+    useProjectStore.getState().groupSelected()
+    expect(new Set(useProjectStore.getState().clips.map((clip) => clip.groupId)).size).toBe(1)
+    useProjectStore.getState().undo()
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().clips.every((clip) => !clip.disabled && !clip.groupId)).toBe(true)
+  })
+
+  it('renames a clip and falls back when the name is cleared', () => {
+    useProjectStore.getState().renameClip('clip_1', 'Hero shot')
+    expect(useProjectStore.getState().clips[0].name).toBe('Hero shot')
+    useProjectStore.getState().renameClip('clip_1', '   ')
+    expect(useProjectStore.getState().clips[0].name).toBe('clip.mp4')
+  })
+
+  it('stores custom label names and track colour', () => {
+    useProjectStore.getState().setLabelName('red', 'A-roll')
+    expect(useProjectStore.getState().labelNames.red).toBe('A-roll')
+    useProjectStore.getState().setTrackColor('track_video', '#b91c1c')
+    expect(useProjectStore.getState().tracks.find((track) => track.id === 'track_video')?.color).toBe('#b91c1c')
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().tracks.find((track) => track.id === 'track_video')?.color).toBeUndefined()
+  })
+})
