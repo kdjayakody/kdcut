@@ -1,7 +1,12 @@
+import type { ClipKeyframes } from './lib/keyframes'
+import type { VoiceEffectSettings } from './lib/audioDsp'
+import type { TimelineTransition } from './lib/transitions'
+
 export type MediaKind = 'video' | 'audio' | 'image'
 export type ClipKind = 'video' | 'audio' | 'image' | 'text' | 'generated'
 export type TrackKind = 'video' | 'text' | 'audio'
 export type FitMode = 'fit' | 'fill'
+export type { ClipKeyframes, TimelineTransition, VoiceEffectSettings }
 
 export interface MediaAsset {
   id: string
@@ -33,6 +38,10 @@ export interface Track {
     release: number
     makeup: number
   }
+  gain?: number
+  pan?: number
+  role?: 'voice' | 'music'
+  duck?: boolean
 }
 
 export interface TimelineMarker {
@@ -94,6 +103,12 @@ export interface TimelineClip {
   /** When true, a video clip does not play its own audio (after detach). */
   muteEmbeddedAudio?: boolean
   linkGroupId?: string
+  keyframes?: ClipKeyframes
+  denoiseLuma?: number
+  denoiseChroma?: number
+  voice?: VoiceEffectSettings
+  audioDenoise?: number
+  normalizeGain?: number
 }
 
 export const PROJECT_FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const
@@ -109,6 +124,7 @@ export interface ProjectSnapshot {
   clips: TimelineClip[]
   tracks: Track[]
   markers?: TimelineMarker[]
+  transitions?: TimelineTransition[]
   pxPerSecond?: number
   zoomMode?: 'fit' | 'manual'
   timelineScrollLeft?: number

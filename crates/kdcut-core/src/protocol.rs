@@ -183,7 +183,146 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(label) = value.get("labelColor") {
         patch.label_color = Some(label.as_str().map(ToOwned::to_owned));
     }
+    if let Some(keys) = value.get("keyframes") {
+        patch.keyframes = Some(if keys.is_null() {
+            None
+        } else {
+            Some(keys.clone())
+        });
+    }
+    if let Some(v) = value.get("denoiseLuma").and_then(Value::as_f64) {
+        patch.denoise_luma = Some(v);
+    }
+    if let Some(v) = value.get("denoiseChroma").and_then(Value::as_f64) {
+        patch.denoise_chroma = Some(v);
+    }
+    if let Some(voice) = value.get("voice") {
+        patch.voice = Some(voice.clone());
+    }
+    if let Some(v) = value.get("audioDenoise").and_then(Value::as_f64) {
+        patch.audio_denoise = Some(v);
+    }
+    if let Some(v) = value.get("normalizeGain").and_then(Value::as_f64) {
+        patch.normalize_gain = Some(v);
+    }
     patch
+}
+
+fn clips_adjacent(left: &crate::model::TimelineClip, right: &crate::model::TimelineClip) -> bool {
+    left.track_id == right.track_id && (left.end() - right.start).abs() <= 1e-3
+}
+
+fn clamp_transition_duration(
+    left: &crate::model::TimelineClip,
+    right: &crate::model::TimelineClip,
+    duration: f64,
+) -> f64 {
+    let max = left.duration.min(right.duration).clamp(0.0, 4.0);
+    if max < 0.05 {
+        return 0.0;
+    }
+    let value = if duration.is_finite() { duration } else { 0.5 };
+    value.clamp(0.05, max)
+}
+
+fn prune_transitions(state: &mut TimelineState) {
+    let clips = state.clips.clone();
+    state.transitions.retain(|transition| {
+        let Some(left) = clips.iter().find(|clip| clip.id == transition.left_clip_id) else {
+            return false;
+        };
+        let Some(right) = clips
+            .iter()
+            .find(|clip| clip.id == transition.right_clip_id)
+        else {
+            return false;
+        };
+        clips_adjacent(left, right)
+            && clamp_transition_duration(left, right, transition.duration) > 0.0
+    });
+    for transition in &mut state.transitions {
+        if let (Some(left), Some(right)) = (
+            clips.iter().find(|clip| clip.id == transition.left_clip_id),
+            clips
+                .iter()
+                .find(|clip| clip.id == transition.right_clip_id),
+        ) {
+            transition.track_id = left.track_id.clone();
+            transition.duration = clamp_transition_duration(left, right, transition.duration);
+        }
+    }
+}
+
+fn add_transition(
+    state: &TimelineState,
+    mut transition: crate::model::TimelineTransition,
+) -> Result<TimelineState, String> {
+    let left = state
+        .clips
+        .iter()
+        .find(|clip| clip.id == transition.left_clip_id)
+        .ok_or_else(|| "Transitions need two adjacent clips on the same track".to_string())?;
+    let right = state
+        .clips
+        .iter()
+        .find(|clip| clip.id == transition.right_clip_id)
+        .ok_or_else(|| "Transitions need two adjacent clips on the same track".to_string())?;
+    if !clips_adjacent(left, right) {
+        return Err("Transitions need two adjacent clips on the same track".into());
+    }
+    let duration = clamp_transition_duration(left, right, transition.duration);
+    if duration <= 0.0 {
+        return Err("Not enough clip length for a transition".into());
+    }
+    transition.track_id = left.track_id.clone();
+    transition.duration = duration;
+    if !matches!(
+        transition.kind.as_str(),
+        "crossfade" | "dip" | "wipe" | "slide"
+    ) {
+        transition.kind = "crossfade".into();
+    }
+    let mut next = state.clone();
+    next.transitions.retain(|item| {
+        item.left_clip_id != transition.left_clip_id
+            || item.right_clip_id != transition.right_clip_id
+    });
+    next.transitions.push(transition);
+    Ok(next)
+}
+
+fn update_transition(
+    state: &TimelineState,
+    id: &str,
+    patch: &Value,
+) -> Result<TimelineState, String> {
+    let current = state
+        .transitions
+        .iter()
+        .find(|item| item.id == id)
+        .ok_or_else(|| "Transition not found".to_string())?;
+    let left = state
+        .clips
+        .iter()
+        .find(|clip| clip.id == current.left_clip_id)
+        .ok_or_else(|| "Transition clips are missing".to_string())?;
+    let right = state
+        .clips
+        .iter()
+        .find(|clip| clip.id == current.right_clip_id)
+        .ok_or_else(|| "Transition clips are missing".to_string())?;
+    let mut next = state.clone();
+    if let Some(item) = next.transitions.iter_mut().find(|item| item.id == id) {
+        if let Some(kind) = patch.get("type").and_then(Value::as_str) {
+            if matches!(kind, "crossfade" | "dip" | "wipe" | "slide") {
+                item.kind = kind.to_string();
+            }
+        }
+        if let Some(duration) = patch.get("duration").and_then(Value::as_f64) {
+            item.duration = clamp_transition_duration(left, right, duration);
+        }
+    }
+    Ok(next)
 }
 
 fn inverse_replace(state: &TimelineState) -> Value {
@@ -192,6 +331,7 @@ fn inverse_replace(state: &TimelineState) -> Value {
         "type": "ReplaceTimeline",
         "clips": state.clips,
         "markers": state.markers,
+        "transitions": state.transitions,
         "playhead": state.playhead,
         "tracks": state.tracks,
     });
@@ -220,14 +360,17 @@ pub fn apply_command_json(state_json: &str, command_json: &str) -> String {
         Err(err) => return fail(err),
     };
     match apply_command(&state, &command) {
-        Ok((next, inverse, message)) => json!({
-            "ok": true,
-            "v": PROTOCOL_VERSION,
-            "timeline": next,
-            "inverse": inverse,
-            "message": message,
-        })
-        .to_string(),
+        Ok((mut next, inverse, message)) => {
+            prune_transitions(&mut next);
+            json!({
+                "ok": true,
+                "v": PROTOCOL_VERSION,
+                "timeline": next,
+                "inverse": inverse,
+                "message": message,
+            })
+            .to_string()
+        }
         Err(err) => fail(err),
     }
 }
@@ -442,6 +585,10 @@ fn apply_command(
             }
             if payload.get("outPoint").is_some() {
                 next.out_point = payload.get("outPoint").and_then(Value::as_f64);
+            }
+            if let Some(transitions) = payload.get("transitions") {
+                next.transitions = serde_json::from_value(transitions.clone())
+                    .map_err(|err| format!("Invalid transitions: {err}"))?;
             }
             Ok((next, inverse, None))
         }
@@ -681,6 +828,46 @@ fn apply_command(
             Ok((next, inverse, Some("Cleared in and out points".into())))
         }
         "NormalizeFrames" => Ok((normalize_frames(state), inverse, None)),
+        "SetClipKeyframes" => {
+            let clip_id = string_field(payload, "clipId")?;
+            if clip_locked(state, &clip_id) {
+                return Err("Track is locked".into());
+            }
+            let mut next = state.clone();
+            if let Some(clip) = next.clips.iter_mut().find(|item| item.id == clip_id) {
+                clip.keyframes = payload.get("keyframes").and_then(|value| {
+                    if value.is_null() {
+                        None
+                    } else {
+                        crate::keyframes::sanitize_keyframes(value, clip.duration)
+                    }
+                });
+            }
+            Ok((next, inverse, Some("Updated keyframes".into())))
+        }
+        "AddTransition" => {
+            let transition: crate::model::TimelineTransition = serde_json::from_value(
+                payload
+                    .get("transition")
+                    .cloned()
+                    .ok_or_else(|| "Missing transition".to_string())?,
+            )
+            .map_err(|err| format!("Invalid transition: {err}"))?;
+            let next = add_transition(state, transition)?;
+            Ok((next, inverse, Some("Added transition".into())))
+        }
+        "UpdateTransition" => {
+            let id = string_field(payload, "id")?;
+            let patch = payload.get("patch").cloned().unwrap_or(json!({}));
+            let next = update_transition(state, &id, &patch)?;
+            Ok((next, inverse, None))
+        }
+        "DeleteTransition" => {
+            let id = string_field(payload, "id")?;
+            let mut next = state.clone();
+            next.transitions.retain(|item| item.id != id);
+            Ok((next, inverse, Some("Removed transition".into())))
+        }
         other => Err(format!("Unknown command '{other}'")),
     }
 }

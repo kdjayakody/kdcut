@@ -48,6 +48,12 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         compressor: None,
         mute_embedded_audio: None,
         link_group_id: None,
+        keyframes: None,
+        denoise_luma: None,
+        denoise_chroma: None,
+        voice: None,
+        audio_denoise: None,
+        normalize_gain: None,
     }
 }
 
@@ -92,6 +98,7 @@ proptest! {
             clips: vec![video("clip_1", 0.0, 5.0)],
             tracks: vec![],
             markers: vec![],
+            transitions: vec![],
             frame_rate: None,
             in_point: None,
             out_point: None,

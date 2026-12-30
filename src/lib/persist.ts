@@ -19,6 +19,7 @@ export type SavedHistoryEntry =
       clips: TimelineClip[]
       tracks: Track[]
       markers: TimelineMarker[]
+      transitions?: import('../types').TimelineTransition[]
       playhead: number
       frameRate: number
       inPoint: number | null
@@ -94,6 +95,9 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
         clip.fadeIn = clamped.fadeIn
         clip.fadeOut = clamped.fadeOut
       }
+    }
+    if (parsed.transitions !== undefined && !Array.isArray(parsed.transitions)) {
+      delete parsed.transitions
     }
     if (parsed.markers !== undefined) {
       if (Array.isArray(parsed.markers)) {
@@ -195,6 +199,7 @@ function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHisto
       clips,
       tracks: value.tracks as Track[],
       markers: (value.markers as TimelineMarker[]).filter((marker) => typeof marker?.id === 'string'),
+      transitions: Array.isArray(value.transitions) ? value.transitions as import('../types').TimelineTransition[] : [],
       playhead: typeof value.playhead === 'number' ? value.playhead : 0,
       frameRate: typeof value.frameRate === 'number' ? value.frameRate : 30,
       inPoint: typeof value.inPoint === 'number' ? value.inPoint : null,

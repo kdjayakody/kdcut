@@ -178,6 +178,20 @@ pub fn update_track(
         if let Some(compressor) = patch.get("compressor") {
             track.compressor = Some(compressor.clone());
         }
+        if let Some(gain) = patch.get("gain").and_then(Value::as_f64) {
+            track.gain = Some(gain.clamp(0.0, 2.0));
+        }
+        if let Some(pan) = patch.get("pan").and_then(Value::as_f64) {
+            track.pan = Some(pan.clamp(-1.0, 1.0));
+        }
+        if let Some(role) = patch.get("role").and_then(Value::as_str) {
+            if role == "voice" || role == "music" {
+                track.role = Some(role.to_string());
+            }
+        }
+        if let Some(duck) = patch.get("duck").and_then(Value::as_bool) {
+            track.duck = Some(duck);
+        }
     }
     Ok(next)
 }

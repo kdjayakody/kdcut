@@ -21,6 +21,8 @@ import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
 import { applyEngineCommand, queryEngine } from '../engine/core'
+import { pruneTransitions } from '../lib/transitions'
+import type { TimelineTransition } from '../types'
 import type { TimelineState } from '../engine/protocol'
 import { mediaRuntime } from '../engine/runtime'
 import {
@@ -78,6 +80,7 @@ type EditorEdit = {
   clips: TimelineClip[]
   tracks: Track[]
   markers: TimelineMarker[]
+  transitions: TimelineTransition[]
   playhead: number
   frameRate: number
   inPoint: number | null
@@ -138,6 +141,7 @@ function engineState(state: {
   clips: TimelineClip[]
   tracks: Track[]
   markers: TimelineMarker[]
+  transitions?: import('../types').TimelineTransition[]
   playhead: number
   frameRate?: number
   inPoint?: number | null
@@ -147,6 +151,7 @@ function engineState(state: {
     clips: state.clips,
     tracks: state.tracks,
     markers: state.markers,
+    transitions: state.transitions ?? [],
     playhead: state.playhead,
     frameRate: state.frameRate,
     inPoint: state.inPoint,
@@ -161,6 +166,7 @@ function editorSnapshot(state: EditorState, label: string): EditorEdit {
     clips: cloneClips(state.clips),
     tracks: state.tracks.map((track) => ({ ...track })),
     markers: state.markers.map((marker) => ({ ...marker })),
+    transitions: (state.transitions ?? []).map((item) => ({ ...item })),
     playhead: state.playhead,
     frameRate: state.frameRate,
     inPoint: state.inPoint,
@@ -184,6 +190,7 @@ interface EditorState {
   clips: TimelineClip[]
   clipboard: TimelineClip[]
   markers: TimelineMarker[]
+  transitions: TimelineTransition[]
   frameRate: number
   inPoint: number | null
   outPoint: number | null
@@ -251,7 +258,12 @@ interface EditorState {
   toggleTrackSolo: (id: string, exclusive?: boolean) => void
   toggleTrackLock: (id: string) => void
   toggleTrackHide: (id: string) => void
-  setTrackEffects: (id: string, patch: Pick<Track, 'eq' | 'compressor'>) => void
+  setTrackEffects: (id: string, patch: Pick<Track, 'eq' | 'compressor' | 'gain' | 'pan' | 'role' | 'duck'>) => void
+  addTransition: (leftClipId: string, type: TimelineTransition['type'], duration?: number) => void
+  updateTransition: (id: string, patch: Partial<TimelineTransition>) => void
+  deleteTransition: (id: string) => void
+  setClipKeyframes: (clipId: string, keyframes: TimelineClip['keyframes'] | null) => void
+  addRecordedVoiceover: (asset: MediaAsset, start: number) => void
   addTrack: (kind: Track['kind']) => void
   removeTrack: (id: string) => void
   reorderTracks: (trackIds: string[]) => void
@@ -313,6 +325,7 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     clips: state.clips,
     tracks: state.tracks,
     markers: state.markers,
+    transitions: state.transitions,
     frameRate: state.frameRate,
     inPoint: state.inPoint,
     outPoint: state.outPoint,
@@ -355,11 +368,12 @@ function historyFromState(state: EditorState) {
   }
 }
 
-function applyClipEdit(state: EditorState, clips: TimelineClip[]) {
+function applyClipEdit(state: EditorState, clips: TimelineClip[], transitions = state.transitions) {
   const end = timelineDuration(clips)
+  const nextTransitions = pruneTransitions(transitions, clips)
   return state.playhead >= end
-    ? { clips, playhead: end, playing: false }
-    : { clips }
+    ? { clips, transitions: nextTransitions, playhead: end, playing: false }
+    : { clips, transitions: nextTransitions }
 }
 
 function restoreSplit(state: EditorState, edit: SplitEdit) {
@@ -393,6 +407,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   clips: [],
   clipboard: [],
   markers: [],
+  transitions: [],
   frameRate: DEFAULT_FRAME_RATE,
   inPoint: null,
   outPoint: null,
@@ -859,14 +874,14 @@ export const useProjectStore = create<EditorState>((set, get) => ({
             clipId: id,
             start: Math.max(0, snapped),
           })
-      return moved.ok ? applyClipEdit(state, moved.timeline.clips) : state
+      return moved.ok ? applyClipEdit(state, moved.timeline.clips, moved.timeline.transitions) : state
     })
   },
 
   moveClips: (updates) => {
     set((state) => {
       const moved = applyEngineCommand(engineState(state), { v: 1, type: 'MoveClips', updates })
-      return moved.ok ? applyClipEdit(state, moved.timeline.clips) : state
+      return moved.ok ? applyClipEdit(state, moved.timeline.clips, moved.timeline.transitions) : state
     })
   },
 
@@ -952,6 +967,104 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       tracks: updated.timeline.tracks,
       past: appendHistory(state.past, editorSnapshot(state, 'Track effects')),
       future: [],
+    }))
+    get().persist()
+  },
+
+  addTransition: (leftClipId, type, duration = 0.5) => {
+    const left = get().clips.find((clip) => clip.id === leftClipId)
+    if (!left) return
+    const right = get().clips
+      .filter((clip) => clip.trackId === left.trackId && clip.start >= left.start + left.duration - 1e-3)
+      .sort((a, b) => a.start - b.start)[0]
+    if (!right) {
+      set({ statusMessage: 'Place two clips next to each other to add a transition.' })
+      return
+    }
+    const added = applyEngineCommand(engineState(get()), {
+      v: 1,
+      type: 'AddTransition',
+      transition: {
+        id: createId('transition'),
+        trackId: left.trackId,
+        leftClipId: left.id,
+        rightClipId: right.id,
+        type,
+        duration,
+      },
+    })
+    if (!added.ok) {
+      set({ statusMessage: added.error })
+      return
+    }
+    set((state) => ({
+      transitions: added.timeline.transitions ?? [],
+      past: appendHistory(state.past, editorSnapshot(state, 'Add transition')),
+      future: [],
+      statusMessage: added.message,
+    }))
+    get().persist()
+  },
+
+  updateTransition: (id, patch) => {
+    const updated = applyEngineCommand(engineState(get()), { v: 1, type: 'UpdateTransition', id, patch })
+    if (!updated.ok) return
+    set((state) => ({
+      transitions: updated.timeline.transitions ?? [],
+      past: appendHistory(state.past, editorSnapshot(state, 'Edit transition')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  deleteTransition: (id) => {
+    const deleted = applyEngineCommand(engineState(get()), { v: 1, type: 'DeleteTransition', id })
+    if (!deleted.ok) return
+    set((state) => ({
+      transitions: deleted.timeline.transitions ?? [],
+      past: appendHistory(state.past, editorSnapshot(state, 'Remove transition')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  setClipKeyframes: (clipId, keyframes) => {
+    const updated = applyEngineCommand(engineState(get()), { v: 1, type: 'SetClipKeyframes', clipId, keyframes: keyframes ?? null })
+    if (!updated.ok) return
+    set((state) => ({
+      clips: updated.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Edit keyframes')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  addRecordedVoiceover: (asset, start) => {
+    const audioTrack = get().tracks.find((track) => track.kind === 'audio')
+    if (!audioTrack) return
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId: audioTrack.id,
+      assetId: asset.id,
+      kind: 'audio',
+      name: asset.name,
+      start: Math.max(0, start),
+      duration: asset.duration,
+      trimIn: 0,
+      trimOut: asset.duration,
+      volume: 1,
+      opacity: 1,
+    }
+    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'AddClip', clip })
+    if (!added.ok) return
+    set((state) => ({
+      assets: [...state.assets, asset],
+      clips: added.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Record voiceover')),
+      future: [],
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+      statusMessage: 'Voiceover added to the timeline',
     }))
     get().persist()
   },
@@ -1561,6 +1674,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         clips: cloneClips(previous.clips),
         tracks: previous.tracks.map((track) => ({ ...track })),
         markers: previous.markers.map((marker) => ({ ...marker })),
+        transitions: (previous.transitions ?? []).map((item) => ({ ...item })),
         playhead: previous.playhead,
         frameRate: previous.frameRate,
         inPoint: previous.inPoint,
@@ -1638,6 +1752,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         clips: cloneClips(next.clips),
         tracks: next.tracks.map((track) => ({ ...track })),
         markers: next.markers.map((marker) => ({ ...marker })),
+        transitions: (next.transitions ?? []).map((item) => ({ ...item })),
         playhead: next.playhead,
         frameRate: next.frameRate,
         inPoint: next.inPoint,
@@ -1821,6 +1936,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       projectName: 'Untitled project',
       clips: [],
       markers: [],
+      transitions: [],
       past: [],
       future: [],
       tracks: DEFAULT_TRACKS,
@@ -1846,6 +1962,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       assets: [],
       clips: [],
       markers: [],
+      transitions: [],
       past: [],
       future: [],
       tracks: DEFAULT_TRACKS,
@@ -1875,6 +1992,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text')
         .map((clip) => normalizeClipTimes(clip, normalizeFrameRate(snapshot.frameRate))),
       markers: snapshot.markers ?? [],
+      transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
       frameRate: normalizeFrameRate(snapshot.frameRate),
       inPoint: snapshot.inPoint ?? null,
@@ -1911,6 +2029,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       assets,
       clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
       markers: snapshot.markers ?? [],
+      transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
       frameRate: normalizeFrameRate(snapshot.frameRate),
       inPoint: snapshot.inPoint ?? null,

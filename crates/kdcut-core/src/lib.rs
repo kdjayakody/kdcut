@@ -1,4 +1,5 @@
 mod fade;
+pub mod keyframes;
 pub mod model;
 pub mod ops;
 pub mod ops_ext;
@@ -89,6 +90,12 @@ mod tests {
             compressor: None,
             mute_embedded_audio: None,
             link_group_id: None,
+            keyframes: None,
+            denoise_luma: None,
+            denoise_chroma: None,
+            voice: None,
+            audio_denoise: None,
+            normalize_gain: None,
         }
     }
 
@@ -107,6 +114,7 @@ mod tests {
             clips: vec![clip("clip_1", 0.0, 5.0)],
             tracks: vec![],
             markers: vec![],
+            transitions: vec![],
             playhead: 2.0,
             frame_rate: None,
             in_point: None,
@@ -127,6 +135,7 @@ mod tests {
             clips: vec![clip("clip_1", 0.0, 12.0)],
             tracks: vec![],
             markers: vec![],
+            transitions: vec![],
             playhead: 10.89,
             frame_rate: Some(30.0),
             in_point: None,

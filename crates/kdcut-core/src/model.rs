@@ -36,6 +36,14 @@ pub struct Track {
     pub eq: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compressor: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duck: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +123,30 @@ pub struct TimelineClip {
     pub mute_embedded_audio: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyframes: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denoise_luma: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denoise_chroma: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_denoise: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalize_gain: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineTransition {
+    pub id: String,
+    pub track_id: String,
+    pub left_clip_id: String,
+    pub right_clip_id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub duration: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -154,6 +186,8 @@ pub struct TimelineState {
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub markers: Vec<TimelineMarker>,
+    #[serde(default)]
+    pub transitions: Vec<TimelineTransition>,
     #[serde(default)]
     pub playhead: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

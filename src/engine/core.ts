@@ -50,6 +50,7 @@ function timelinesMatch(left: TimelineState, right: TimelineState): boolean {
     deepEqual(left.clips, right.clips) &&
     deepEqual(left.tracks, right.tracks) &&
     deepEqual(left.markers, right.markers) &&
+    deepEqual(left.transitions ?? [], right.transitions ?? []) &&
     deepEqual(left.playhead, right.playhead) &&
     deepEqual(left.frameRate, right.frameRate) &&
     deepEqual(left.inPoint, right.inPoint) &&

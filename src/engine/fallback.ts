@@ -3,6 +3,8 @@ import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
 import { snapToFrame } from '../lib/frames'
 import { clamp, snapTime } from '../lib/time'
+import { splitKeyframes, trimKeyframes, sanitizeKeyframes } from '../lib/keyframes'
+import { clampTransitionDuration, clipsAreAdjacent, pruneTransitions } from '../lib/transitions'
 import { MIN_CLIP_DURATION, type TimelineClip, type TimelineMarker } from '../types'
 import { applyAdvancedCommand, cloneTimeline, inverseTimeline, lockedClipIds } from './advanced'
 import {
@@ -43,6 +45,7 @@ function fail(error: string): EngineResult {
 }
 
 function succeed(timeline: TimelineState, inverse: EngineCommand, message: string | null = null): EngineResult {
+  timeline.transitions = pruneTransitions(timeline.transitions, timeline.clips)
   return { ok: true, v: ENGINE_PROTOCOL_VERSION, timeline, inverse, message }
 }
 
@@ -104,6 +107,12 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     next.duration = Math.max(MIN_CLIP_DURATION, span / speed)
   }
   if (patch.muteEmbeddedAudio !== undefined) next.muteEmbeddedAudio = Boolean(patch.muteEmbeddedAudio)
+  if (patch.keyframes !== undefined) next.keyframes = sanitizeKeyframes(patch.keyframes, next.duration)
+  if (patch.denoiseLuma !== undefined) next.denoiseLuma = Number.isFinite(patch.denoiseLuma) ? Math.min(1, Math.max(0, patch.denoiseLuma)) : clip.denoiseLuma
+  if (patch.denoiseChroma !== undefined) next.denoiseChroma = Number.isFinite(patch.denoiseChroma) ? Math.min(1, Math.max(0, patch.denoiseChroma)) : clip.denoiseChroma
+  if (patch.audioDenoise !== undefined) next.audioDenoise = Number.isFinite(patch.audioDenoise) ? Math.min(1, Math.max(0, patch.audioDenoise)) : clip.audioDenoise
+  if (patch.normalizeGain !== undefined) next.normalizeGain = Number.isFinite(patch.normalizeGain) ? Math.min(8, Math.max(0, patch.normalizeGain)) : clip.normalizeGain
+  if (patch.voice !== undefined) next.voice = patch.voice
   if (patch.linkGroupId !== undefined) {
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId
     else delete next.linkGroupId
@@ -163,7 +172,10 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
     )
   }
   const advanced = applyAdvancedCommand(state, command)
-  if (advanced) return advanced
+  if (advanced) {
+    if (advanced.ok) advanced.timeline.transitions = pruneTransitions(advanced.timeline.transitions, advanced.timeline.clips)
+    return advanced
+  }
 
   const inverse = inverseOf(state)
   const next = cloneState(state)
@@ -181,11 +193,13 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       }
       const hasFades =
         supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
+      const splitKeys = splitKeyframes(clip.keyframes, offset, offset, clip.duration - offset, clip)
       const left: TimelineClip = {
         ...clip,
         duration: offset,
         trimOut: clip.trimIn + offset * clipSpeed(clip),
         ...(hasFades ? sliceFades(clip, 0, offset) : {}),
+        keyframes: splitKeys.left,
       }
       const right: TimelineClip = {
         ...clip,
@@ -194,6 +208,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
         duration: clip.duration - offset,
         trimIn: clip.trimIn + offset * clipSpeed(clip),
         ...(hasFades ? sliceFades(clip, offset, clip.duration) : {}),
+        keyframes: splitKeys.right,
       }
       next.clips = next.clips.flatMap((item) => (item.id === clip.id ? [left, right] : [item]))
       return succeed(next, inverse, 'Clip split at playhead')
@@ -219,6 +234,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
             trimIn: clip.trimIn + delta * speed,
             duration: nextDuration,
             ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
+            keyframes: trimKeyframes(clip.keyframes, 'start', delta, nextDuration, clip),
           }
         }
         const speed = clipSpeed(clip)
@@ -233,6 +249,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
           duration,
           trimOut: clip.trimIn + duration * speed,
           ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
+          keyframes: trimKeyframes(clip.keyframes, 'end', 0, duration, clip),
         }
       })
       return succeed(clampPlayhead(next), inverse)
@@ -340,7 +357,50 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       if (command.frameRate !== undefined) next.frameRate = command.frameRate
       if (command.inPoint !== undefined) next.inPoint = command.inPoint
       if (command.outPoint !== undefined) next.outPoint = command.outPoint
+      if (command.transitions) next.transitions = command.transitions.map((item) => ({ ...item }))
       return succeed(clampPlayhead(next), inverse)
+    case 'SetClipKeyframes': {
+      if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
+      next.clips = next.clips.map((clip) => {
+        if (clip.id !== command.clipId) return clip
+        if (!command.keyframes) {
+          const { keyframes: _cleared, ...rest } = clip
+          return rest
+        }
+        return { ...clip, keyframes: sanitizeKeyframes(command.keyframes, clip.duration) }
+      })
+      return succeed(next, inverse, 'Updated keyframes')
+    }
+    case 'AddTransition': {
+      const left = next.clips.find((clip) => clip.id === command.transition.leftClipId)
+      const right = next.clips.find((clip) => clip.id === command.transition.rightClipId)
+      if (!left || !right || !clipsAreAdjacent(left, right)) return fail('Transitions need two adjacent clips on the same track')
+      const duration = clampTransitionDuration(left, right, command.transition.duration)
+      if (duration <= 0) return fail('Not enough clip length for a transition')
+      next.transitions = [
+        ...(next.transitions ?? []).filter((item) => item.leftClipId !== left.id || item.rightClipId !== right.id),
+        { ...command.transition, trackId: left.trackId, duration },
+      ]
+      return succeed(next, inverse, 'Added transition')
+    }
+    case 'UpdateTransition': {
+      const current = (next.transitions ?? []).find((item) => item.id === command.id)
+      if (!current) return fail('Transition not found')
+      const left = next.clips.find((clip) => clip.id === current.leftClipId)
+      const right = next.clips.find((clip) => clip.id === current.rightClipId)
+      if (!left || !right) return fail('Transition clips are missing')
+      next.transitions = (next.transitions ?? []).map((item) => {
+        if (item.id !== command.id) return item
+        const duration = command.patch.duration !== undefined
+          ? clampTransitionDuration(left, right, command.patch.duration)
+          : item.duration
+        return { ...item, ...command.patch, id: item.id, duration }
+      })
+      return succeed(next, inverse)
+    }
+    case 'DeleteTransition':
+      next.transitions = (next.transitions ?? []).filter((item) => item.id !== command.id)
+      return succeed(next, inverse, 'Removed transition')
     default:
       return fail('Unknown command')
   }

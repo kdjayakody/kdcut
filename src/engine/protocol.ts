@@ -7,6 +7,7 @@ export interface TimelineState {
   clips: TimelineClip[]
   tracks: Track[]
   markers: TimelineMarker[]
+  transitions?: import('../types').TimelineTransition[]
   playhead: number
   frameRate?: number
   inPoint?: number | null
@@ -39,6 +40,7 @@ export type EngineCommand =
       frameRate?: number
       inPoint?: number | null
       outPoint?: number | null
+      transitions?: import('../types').TimelineTransition[]
     }
   | { v: 1; type: 'AddTrack'; track: Track }
   | { v: 1; type: 'RemoveTrack'; trackId: string }
@@ -65,6 +67,10 @@ export type EngineCommand =
   | { v: 1; type: 'SetInOut'; inPoint: number | null; outPoint: number | null }
   | { v: 1; type: 'ClearInOut' }
   | { v: 1; type: 'NormalizeFrames' }
+  | { v: 1; type: 'SetClipKeyframes'; clipId: string; keyframes: import('../types').ClipKeyframes | null }
+  | { v: 1; type: 'AddTransition'; transition: import('../types').TimelineTransition }
+  | { v: 1; type: 'UpdateTransition'; id: string; patch: Partial<import('../types').TimelineTransition> }
+  | { v: 1; type: 'DeleteTransition'; id: string }
 
 export type EngineQuery =
   | { v: 1; type: 'TimelineSnapshot' }

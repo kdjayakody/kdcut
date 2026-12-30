@@ -58,14 +58,17 @@ pub fn split_clip(
     let has_fades =
         supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some());
     let right_duration = clip.duration - offset;
+    let (left_keys, right_keys) = crate::keyframes::split_keyframes(clip, offset);
     let mut left = clip.clone();
     left.duration = offset;
     left.trim_out = clip.trim_in + offset * clip_speed(clip);
+    left.keyframes = left_keys;
     let mut right = clip.clone();
     right.id = new_clip_id.to_string();
     right.start = playhead;
     right.duration = right_duration;
     right.trim_in = clip.trim_in + offset * clip_speed(clip);
+    right.keyframes = right_keys;
     if has_fades {
         let (fade_in, fade_in_range, fade_out, fade_out_range) = slice_fades(clip, 0.0, offset);
         left.fade_in = Some(fade_in);
@@ -119,6 +122,7 @@ pub fn trim_clip(
         clip.start = next_start;
         clip.trim_in += delta * clip_speed(clip);
         clip.duration = next_duration;
+        clip.keyframes = crate::keyframes::trim_keyframes(clip, "start", delta, next_duration);
         if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
             let (fade_in, fade_out) = clamp_fades(clip.fade_in, clip.fade_out, next_duration);
             clip.fade_in = Some(fade_in);
@@ -133,6 +137,7 @@ pub fn trim_clip(
         let duration = next_end - clip.start;
         clip.duration = duration;
         clip.trim_out = clip.trim_in + duration * clip_speed(clip);
+        clip.keyframes = crate::keyframes::trim_keyframes(clip, "end", 0.0, duration);
         if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
             let (fade_in, fade_out) = clamp_fades(clip.fade_in, clip.fade_out, duration);
             clip.fade_in = Some(fade_in);
@@ -205,6 +210,12 @@ pub struct ClipPatch {
     pub color: Option<String>,
     pub name: Option<String>,
     pub label_color: Option<Option<String>>,
+    pub keyframes: Option<Option<serde_json::Value>>,
+    pub denoise_luma: Option<f64>,
+    pub denoise_chroma: Option<f64>,
+    pub voice: Option<serde_json::Value>,
+    pub audio_denoise: Option<f64>,
+    pub normalize_gain: Option<f64>,
 }
 
 pub fn update_clip(
@@ -354,6 +365,26 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(label) = &patch.label_color {
         clip.label_color = label.clone();
+    }
+    if let Some(keys) = &patch.keyframes {
+        clip.keyframes = keys
+            .as_ref()
+            .and_then(|value| crate::keyframes::sanitize_keyframes(value, clip.duration));
+    }
+    if let Some(value) = patch.denoise_luma {
+        clip.denoise_luma = Some(clamp(value, 0.0, 1.0));
+    }
+    if let Some(value) = patch.denoise_chroma {
+        clip.denoise_chroma = Some(clamp(value, 0.0, 1.0));
+    }
+    if let Some(voice) = &patch.voice {
+        clip.voice = Some(voice.clone());
+    }
+    if let Some(value) = patch.audio_denoise {
+        clip.audio_denoise = Some(clamp(value, 0.0, 1.0));
+    }
+    if let Some(value) = patch.normalize_gain {
+        clip.normalize_gain = Some(clamp(value, 0.0, 8.0));
     }
     if let Some(trim_in) = patch.trim_in {
         clip.trim_in = trim_in;

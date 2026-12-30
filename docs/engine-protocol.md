@@ -52,6 +52,8 @@ Clip, track and marker objects use the same camelCase fields as the TypeScript t
 | `PasteAttributes` | Copy fades, opacity, volume and transform onto other clips. |
 | `SetFrameRate` / `NormalizeFrames` | Project frame rate and frame-boundary rounding. |
 | `SetInOut` / `ClearInOut` | Timeline in and out points. |
+| `SetClipKeyframes` | Replace or clear clip keyframes for opacity, transform and volume. |
+| `AddTransition` / `UpdateTransition` / `DeleteTransition` | Crossfade, dip, wipe and slide between adjacent clips. |
 
 A successful apply returns the next timeline, a human-readable `message` when the UI already shows one, and an `inverse` command. Applying the inverse restores the previous clips, markers and playhead, which is enough for engine-driven undo and redo.
 
