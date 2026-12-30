@@ -129,6 +129,14 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId
     else delete next.linkGroupId
   }
+  if (patch.disabled !== undefined) next.disabled = Boolean(patch.disabled)
+  if (patch.groupId !== undefined) {
+    if (patch.groupId) next.groupId = patch.groupId
+    else delete next.groupId
+  }
+  if (patch.name !== undefined) {
+    next.name = typeof patch.name === 'string' ? patch.name : clip.name
+  }
   if (patch.duration !== undefined) {
     const validDuration = Number.isFinite(patch.duration) ? patch.duration : clip.duration
     const speed = clipSpeed(next)

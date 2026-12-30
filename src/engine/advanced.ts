@@ -255,6 +255,14 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
         if (command.patch.solo !== undefined) updated.solo = Boolean(command.patch.solo)
         if (command.patch.locked !== undefined) updated.locked = Boolean(command.patch.locked)
         if (command.patch.hidden !== undefined) updated.hidden = Boolean(command.patch.hidden)
+        if (command.patch.color !== undefined) {
+          if (command.patch.color) updated.color = command.patch.color
+          else delete updated.color
+        }
+        if (command.patch.height !== undefined && Number.isFinite(command.patch.height)) {
+          updated.height = Math.min(120, Math.max(28, command.patch.height))
+        }
+        if (command.patch.collapsed !== undefined) updated.collapsed = Boolean(command.patch.collapsed)
         if (typeof command.patch.name === 'string' && command.patch.name.trim()) updated.name = command.patch.name.trim()
         return updated
       })

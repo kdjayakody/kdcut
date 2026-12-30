@@ -192,6 +192,20 @@ pub fn update_track(
         if let Some(duck) = patch.get("duck").and_then(Value::as_bool) {
             track.duck = Some(duck);
         }
+        if let Some(color) = patch.get("color") {
+            track.color = color
+                .as_str()
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned);
+        }
+        if let Some(height) = patch.get("height").and_then(Value::as_f64) {
+            if height.is_finite() {
+                track.height = Some(height.clamp(28.0, 120.0));
+            }
+        }
+        if let Some(collapsed) = patch.get("collapsed").and_then(Value::as_bool) {
+            track.collapsed = Some(collapsed);
+        }
     }
     Ok(next)
 }

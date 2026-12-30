@@ -44,6 +44,12 @@ pub struct Track {
     pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duck: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -147,6 +153,10 @@ pub struct TimelineClip {
     pub multicam_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multicam_angle: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

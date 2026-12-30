@@ -60,6 +60,8 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         stabilize_cache: None,
         multicam_group_id: None,
         multicam_angle: None,
+        disabled: None,
+        group_id: None,
     }
 }
 

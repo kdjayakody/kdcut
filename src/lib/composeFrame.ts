@@ -118,7 +118,7 @@ export function composeTimelineFrame(
   const hidden = new Set(tracks.filter((track) => track.hidden).map((track) => track.id))
   const order = new Map(tracks.map((track, index) => [track.id, index]))
   const visualClips = clips
-    .filter((clip) => (clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated') && !hidden.has(clip.trackId))
+    .filter((clip) => (clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated') && !hidden.has(clip.trackId) && !clip.disabled)
     .sort((a, b) => (order.get(a.trackId) ?? 0) - (order.get(b.trackId) ?? 0) || a.start - b.start)
 
   const drawn = new Set<string>()
@@ -186,7 +186,7 @@ export function composeTimelineFrame(
     drawn.add(raw.id)
   }
 
-  const textClips = clips.filter((clip) => clip.kind === 'text' && !hidden.has(clip.trackId))
+  const textClips = clips.filter((clip) => clip.kind === 'text' && !hidden.has(clip.trackId) && !clip.disabled)
   for (const raw of textClips) {
     if (playhead < raw.start || playhead >= raw.start + raw.duration) continue
     const clip = resolvedClip(raw, playhead)

@@ -50,6 +50,8 @@ fn video_clip() -> TimelineClip {
         stabilize_cache: None,
         multicam_group_id: None,
         multicam_angle: None,
+        disabled: None,
+        group_id: None,
     }
 }
 
@@ -142,6 +144,9 @@ fn insert_splits_a_spanning_clip_and_pushes_the_right_half() {
             pan: None,
             role: None,
             duck: None,
+            color: None,
+            height: None,
+            collapsed: None,
         }],
         markers: vec![],
         transitions: vec![],

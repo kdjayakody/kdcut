@@ -223,6 +223,17 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("multicamAngle").and_then(Value::as_f64) {
         patch.multicam_angle = Some(v);
     }
+    if let Some(v) = value.get("disabled").and_then(Value::as_bool) {
+        patch.disabled = Some(v);
+    }
+    if let Some(group) = value.get("groupId") {
+        patch.group_id = Some(
+            group
+                .as_str()
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned),
+        );
+    }
     patch
 }
 

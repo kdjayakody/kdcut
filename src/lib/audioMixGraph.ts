@@ -45,7 +45,7 @@ export function clipMixGain(
   masterVolume: number,
   muted: boolean,
 ): number {
-  if (muted || (tracks.length > 0 && !clipIsAudible(clip, tracks))) return 0
+  if (muted || clip.disabled || (tracks.length > 0 && !clipIsAudible(clip, tracks))) return 0
   const fade = transitionGainForClip(clip, clips, transitions, playhead)
   if (fade <= 0) return 0
   return Math.max(0, masterVolume * evaluateClipProp(clip, 'volume', playhead) * fade)
