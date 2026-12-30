@@ -222,13 +222,9 @@ export function Preview() {
             <span className="timecode-slash"> / </span>
             {formatTimecode(clipDuration)}
           </span>
-          {playing && playbackRate !== 1 ? (
+          {playing && playbackRate !== previewRate ? (
             <span className="speed-pill" data-testid="playback-rate">
               {playbackRate}×
-            </span>
-          ) : previewRate !== 1 ? (
-            <span className="speed-pill" data-testid="playback-rate">
-              {previewRate}×
             </span>
           ) : null}
         </div>

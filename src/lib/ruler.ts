@@ -6,8 +6,8 @@ export function rulerTicks(duration: number, minimumStep = 1): number[] {
 
 /** Ruler label: frames at high zoom, seconds under a minute, then m:ss. */
 export function formatTick(seconds: number, fps = 30): string {
-  if (seconds > 0 && seconds < 1) {
-    const frames = Math.round(seconds * fps)
+  const frames = Math.round(seconds * fps)
+  if (seconds > 0 && Math.abs(seconds * fps - frames) < 1e-6 && frames % fps !== 0) {
     return `${frames}f`
   }
   if (seconds < 60) return `${Number(seconds.toFixed(2))}s`
@@ -16,7 +16,7 @@ export function formatTick(seconds: number, fps = 30): string {
 
 export function rulerStepForZoom(pxPerSecond: number, fps = 30): number {
   const framePx = pxPerSecond / fps
-  if (framePx >= 20) return 1 / fps
+  if (framePx >= 20) return 5 / fps
   if (framePx >= 8) return 0.5
   if (pxPerSecond < 30) return 5 * Math.ceil(20 / pxPerSecond)
   if (pxPerSecond < 50) return 2

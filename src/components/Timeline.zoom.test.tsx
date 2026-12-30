@@ -51,11 +51,11 @@ describe('timeline fit on viewport resize', () => {
 
   it('restores a fitted view after widening a phone layout', () => {
     resize(390)
-    expect(zoom()).toBeCloseTo(30.6)
+    expect(zoom()).toBeCloseTo(28)
     resize(1200)
-    expect(zoom()).toBeCloseTo(102)
+    expect(zoom()).toBeCloseTo(101.2)
     resize(1000)
-    expect(zoom()).toBeCloseTo(82)
+    expect(zoom()).toBeCloseTo(81.2)
   })
 
   it('preserves manual desktop zoom when resizing to phone and back', () => {
@@ -87,10 +87,10 @@ describe('timeline fit on viewport resize', () => {
   it('returns to adaptive fit when Fit is selected explicitly', () => {
     act(() => host.querySelector<HTMLButtonElement>('[data-testid=zoom-in]')!.click())
     act(() => host.querySelector<HTMLButtonElement>('[data-testid=zoom-fit]')!.click())
-    expect(zoom()).toBeCloseTo(102)
+    expect(zoom()).toBeCloseTo(101.2)
     resize(390)
-    expect(zoom()).toBeCloseTo(30.6)
+    expect(zoom()).toBeCloseTo(28)
     resize(1200)
-    expect(zoom()).toBeCloseTo(102)
+    expect(zoom()).toBeCloseTo(101.2)
   })
 })

@@ -70,9 +70,9 @@ describe('zoomScrollLeft', () => {
 
 describe('trackLabelWidth', () => {
   it('narrows track labels on phones so clips stay reachable', () => {
-    expect(trackLabelWidth('phone')).toBe(52)
-    expect(trackLabelWidth('tablet')).toBe(112)
-    expect(trackLabelWidth('desktop')).toBe(148)
+    expect(trackLabelWidth('phone')).toBe(78)
+    expect(trackLabelWidth('tablet')).toBe(136)
+    expect(trackLabelWidth('desktop')).toBe(156)
   })
 
   it('shortens track names on phones', () => {

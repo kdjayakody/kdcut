@@ -29,9 +29,9 @@ it('labels ticks in seconds, then minutes', () => {
 })
 
 it('uses frame ticks and labels at the highest zoom', () => {
-  expect(rulerStepForZoom(720, 30)).toBeCloseTo(1 / 30, 8)
-  expect(formatTick(1 / 30, 30)).toBe('1f')
-  const ticks = rulerTicks(1, 1 / 30)
-  expect(ticks[1] - ticks[0]).toBeCloseTo(1 / 30, 8)
-  expect(ticks.length).toBeGreaterThan(30)
+  expect(rulerStepForZoom(720, 30)).toBeCloseTo(5 / 30, 8)
+  expect(formatTick(5 / 30, 30)).toBe('5f')
+  const ticks = rulerTicks(1, 5 / 30)
+  expect(ticks[1] - ticks[0]).toBeCloseTo(5 / 30, 8)
+  expect(ticks.length).toBeGreaterThan(6)
 })

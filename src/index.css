@@ -1009,12 +1009,20 @@ input[type="range"]::-moz-range-thumb {
   z-index: 6;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 8px;
+  overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--panel);
   color: var(--muted);
   font-size: 12px;
+}
+
+.track-label > span:not(.track-mix) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .track-mix {
@@ -1377,7 +1385,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="tablet"] .track-label {
-  padding: 0 8px;
+  padding: 0 6px;
   font-size: 11px;
 }
 
@@ -1418,8 +1426,23 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="phone"] .transport {
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 4px;
   padding: 4px 10px 6px;
+}
+
+.app-shell[data-layout="phone"] .transport-buttons {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
+.app-shell[data-layout="phone"] .transport-volume {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+}
+
+.app-shell[data-layout="phone"] .preview-rate select {
+  max-width: 72px;
 }
 
 .app-shell[data-layout="phone"] .timecode {
@@ -1430,8 +1453,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="phone"] .speed-pill {
-  position: absolute;
-  margin-left: 86px;
+  margin-left: 6px;
 }
 
 .app-shell[data-layout="phone"] .transport-volume input {
@@ -1447,9 +1469,14 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="phone"] .track-label {
-  gap: 4px;
-  padding: 0 6px;
+  gap: 3px;
+  padding: 0 4px;
   font-size: 11px;
+}
+
+.app-shell[data-layout="phone"] .track-mix-btn {
+  width: 20px;
+  min-height: 20px;
 }
 
 .mobile-sheet {
