@@ -44,7 +44,7 @@ export default defineConfig({
       },
       workbox: {
         cacheId: 'kdcut',
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,webmanifest,woff2}'],
       },
     }),
   ],

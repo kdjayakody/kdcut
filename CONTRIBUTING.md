@@ -19,6 +19,16 @@ npm install
 npm run dev
 ```
 
+The production app and `npm run dev` build a small Rust WebAssembly core. Install the toolchain once:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack --locked
+```
+
+`npm test` still runs the TypeScript tests if Rust is not installed. `npm run build` needs `wasm-pack` in CI so GitHub Pages ships the `.wasm` file from the same origin.
+
 4. Open the Vite URL in your browser. Click **Load Sample Project** to confirm playback, split, text overlays, and export.
 
 ## Find something to work on
@@ -40,7 +50,8 @@ npm run dev
 
 - `src/components` — studio UI
 - `src/store` — Zustand state
-- `src/engine` — playback and canvas compositing
+- `src/engine` — playback, canvas compositing, and the timeline command protocol
+- `crates/kdcut-core` — Rust timeline engine compiled to WebAssembly
 - `src/lib` — import, persistence, export helpers
 
 If you are unsure where a change belongs, open a draft PR and ask.

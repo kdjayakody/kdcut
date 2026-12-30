@@ -10,6 +10,7 @@ import { StatusToast } from './components/StatusToast'
 import { UpdateNotice } from './components/UpdateNotice'
 import { Timeline, type TimelineHandle } from './components/Timeline'
 import { useLayoutMode } from './lib/useLayoutMode'
+import { loadEngineCore } from './engine/core'
 import { useProjectStore } from './store/projectStore'
 
 export default function App() {
@@ -47,6 +48,10 @@ export default function App() {
   useEffect(() => {
     void hydrate()
   }, [hydrate])
+
+  useEffect(() => {
+    void loadEngineCore()
+  }, [])
 
   useLayoutEffect(() => {
     if (!phone) {

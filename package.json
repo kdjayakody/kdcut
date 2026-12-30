@@ -6,11 +6,13 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/build-wasm.mjs && vite",
+    "build": "node scripts/build-wasm.mjs && tsc --noEmit && vite build",
+    "build:wasm": "node scripts/build-wasm.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "test": "vitest run src && node --test tests/*.test.mjs tests/*.test.ts",
+    "test:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "preview": "vite preview"
   },
   "dependencies": {
