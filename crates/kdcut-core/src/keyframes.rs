@@ -20,7 +20,9 @@ fn easing_of(value: Option<&Value>) -> &'static str {
     match value.and_then(Value::as_str) {
         Some("easeIn") => "easeIn",
         Some("easeOut") => "easeOut",
+        Some("easeInOut") => "easeInOut",
         Some("hold") => "hold",
+        Some("bezier") => "bezier",
         _ => "linear",
     }
 }
@@ -31,6 +33,13 @@ fn ease(t: f64, easing: &str) -> f64 {
         "hold" => 0.0,
         "easeIn" => x * x,
         "easeOut" => 1.0 - (1.0 - x) * (1.0 - x),
+        "easeInOut" => {
+            if x < 0.5 {
+                2.0 * x * x
+            } else {
+                1.0 - ((-2.0 * x + 2.0).powi(2)) / 2.0
+            }
+        }
         _ => x,
     }
 }

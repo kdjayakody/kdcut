@@ -8,6 +8,7 @@ pub enum ClipKind {
     Image,
     Text,
     Generated,
+    Compound,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +115,10 @@ pub struct TimelineClip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_curve: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compound_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preserve_pitch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eq: Option<serde_json::Value>,
@@ -208,6 +213,8 @@ pub struct TimelineState {
     pub in_point: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out_point: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sequences: Vec<serde_json::Value>,
 }
 
 impl TimelineClip {
@@ -218,7 +225,7 @@ impl TimelineClip {
     pub fn unbounded_source(&self) -> bool {
         matches!(
             self.kind,
-            ClipKind::Image | ClipKind::Text | ClipKind::Generated
+            ClipKind::Image | ClipKind::Text | ClipKind::Generated | ClipKind::Compound
         )
     }
 }

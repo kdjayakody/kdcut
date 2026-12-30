@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flattenTimeline } from '../lib/compound'
 import { mediaRuntime } from '../engine/runtime'
 import { previewScheduler } from '../lib/decodeScheduler'
 import { collectNeighborFrames } from '../lib/neighborFrames'
@@ -10,6 +11,8 @@ import { useProjectStore } from '../store/projectStore'
 import { AudioMeter } from './AudioMeter'
 import { ColorScopes } from './ColorScopes'
 import { VoiceoverRecorder } from './VoiceoverRecorder'
+import { ScreenRecorder } from './ScreenRecorder'
+import { TrimMonitor } from './TrimMonitor'
 import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
 import { Range } from './Range'
@@ -67,7 +70,10 @@ export function Preview() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const width = useProjectStore((state) => state.width)
   const height = useProjectStore((state) => state.height)
-  const clips = useProjectStore((state) => state.clips)
+  const rawClips = useProjectStore((state) => state.clips)
+  const hoverTime = useProjectStore((state) => state.hoverTime)
+  const hoverPreviewEnabled = useProjectStore((state) => state.hoverPreviewEnabled)
+  const sequences = useProjectStore((state) => state.sequences)
   const assets = useProjectStore((state) => state.assets)
   const tracks = useProjectStore((state) => state.tracks)
   const playing = useProjectStore((state) => state.playing)
@@ -75,6 +81,12 @@ export function Preview() {
   const loopPlayback = useProjectStore((state) => state.loopPlayback)
   const previewRate = useProjectStore((state) => state.previewRate)
   const playhead = useProjectStore((state) => state.playhead)
+  const previewTime = hoverPreviewEnabled && hoverTime != null && !playing ? hoverTime : playhead
+  const transitionsForFlat = useProjectStore((state) => state.transitions)
+  const clips = useMemo(
+    () => flattenTimeline(rawClips, sequences, tracks, transitionsForFlat).clips,
+    [rawClips, sequences, tracks, transitionsForFlat],
+  )
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
   const duration = useProjectStore((state) => state.duration)
@@ -99,38 +111,40 @@ export function Preview() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks, transitions)
-    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks, undefined, { transitions })
+    mediaRuntime.sync(clips, assets, previewTime, false, volume, muted, 1, tracks, transitions)
+    mediaRuntime.draw(ctx, clips, assets, previewTime, width, height, tracks, undefined, { transitions })
     previewScheduler.cancelStale()
-    void previewScheduler.prepareTimeline(clips, assets, playhead).then(async (frames) => {
+    void previewScheduler.prepareTimeline(clips, assets, previewTime).then(async (frames) => {
       const latest = useProjectStore.getState()
       if (latest.playing) return
-      const neighbors = await collectNeighborFrames(previewScheduler, latest.clips, latest.assets, latest.playhead, latest.frameRate)
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions, neighbors })
+      const time = latest.hoverPreviewEnabled && latest.hoverTime != null ? latest.hoverTime : latest.playhead
+      const neighbors = await collectNeighborFrames(previewScheduler, clips, latest.assets, time, latest.frameRate)
+      mediaRuntime.draw(ctx, clips, latest.assets, time, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions, neighbors })
     }).catch(() => undefined)
-    previewScheduler.prefetch(clips, assets, playhead, frameRate)
+    previewScheduler.prefetch(clips, assets, previewTime, frameRate)
 
     const redraw = () => {
       const latest = useProjectStore.getState()
+      const time = latest.hoverPreviewEnabled && latest.hoverTime != null && !latest.playing ? latest.hoverTime : latest.playhead
       mediaRuntime.draw(
         ctx,
-        latest.clips,
+        clips,
         latest.assets,
-        latest.playhead,
+        time,
         latest.width,
         latest.height,
         latest.tracks,
         undefined,
         { transitions: latest.transitions },
       )
-      void previewScheduler.prepareTimeline(latest.clips, latest.assets, latest.playhead).then(async (frames) => {
+      void previewScheduler.prepareTimeline(clips, latest.assets, time).then(async (frames) => {
         if (useProjectStore.getState().playing) return
-        const neighbors = await collectNeighborFrames(previewScheduler, latest.clips, latest.assets, latest.playhead, latest.frameRate)
+        const neighbors = await collectNeighborFrames(previewScheduler, clips, latest.assets, time, latest.frameRate)
         mediaRuntime.draw(
           ctx,
-          latest.clips,
+          clips,
           latest.assets,
-          latest.playhead,
+          time,
           latest.width,
           latest.height,
           latest.tracks,
@@ -160,7 +174,7 @@ export function Preview() {
         image.removeEventListener('load', redraw)
       }
     }
-  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate, transitions])
+  }, [playing, clips, assets, playhead, previewTime, volume, muted, width, height, tracks, frameRate, transitions])
 
   useEffect(() => {
     if (!playing) return
@@ -198,7 +212,7 @@ export function Preview() {
 
       const latest = useProjectStore.getState()
       mediaRuntime.sync(
-        latest.clips,
+        clips,
         latest.assets,
         latest.playhead,
         latest.playing,
@@ -208,8 +222,8 @@ export function Preview() {
         latest.tracks,
         latest.transitions,
       )
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, undefined, { transitions: latest.transitions })
-      previewScheduler.prefetch(latest.clips, latest.assets, latest.playhead, latest.frameRate)
+      mediaRuntime.draw(ctx, clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, undefined, { transitions: latest.transitions })
+      previewScheduler.prefetch(clips, latest.assets, latest.playhead, latest.frameRate)
       if (latest.playing) {
         frame = requestAnimationFrame(tick)
       }
@@ -217,7 +231,7 @@ export function Preview() {
 
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing])
+  }, [playing, clips])
 
   const clipDuration = duration()
   const totalDuration = Math.max(clipDuration, seekLimit())
@@ -234,6 +248,9 @@ export function Preview() {
           }}
         >
           <canvas ref={canvasRef} width={width} height={height} data-testid="preview-canvas" />
+          {hoverPreviewEnabled && hoverTime != null && !playing ? (
+            <div className="hover-preview-badge" data-testid="hover-preview-badge">Hover preview</div>
+          ) : null}
         </div>
         {clips.length === 0 ? <EmptyState /> : null}
         {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
@@ -260,7 +277,9 @@ export function Preview() {
           Scopes
         </button>
         <VoiceoverRecorder />
+        <ScreenRecorder />
       </div>
+      <TrimMonitor />
       <div className="transport">
         <Range
           id="scrub-playhead"

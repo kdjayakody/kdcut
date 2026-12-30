@@ -5,6 +5,7 @@ import { composeTimelineFrame, type ComposeOptions, type FrameSource } from '../
 import { loadMediaBlob } from '../lib/idb'
 import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../lib/reverseAudio'
 import { clipPreservePitch, clipSpeed } from '../lib/clipSpeed'
+import { instantSpeedAt } from '../lib/speedRamp'
 import { timeStretchBuffer } from '../lib/timeStretch'
 import { sourceTimeForClip } from '../lib/transform'
 import { clipMixGain, duckingGain } from '../lib/audioMixGraph'
@@ -520,7 +521,7 @@ export class MediaRuntime {
         if (active) {
           activeMedia.add(`v:${clip.id}`)
           const reverse = (playing && playbackRate < 0) || Boolean(clip.reversed)
-          const targetRate = (playbackRate > 0 ? playbackRate : 1) * clipSpeed(clip)
+          const targetRate = (playbackRate > 0 ? playbackRate : 1) * instantSpeedAt(clip, playhead - clip.start)
           video.preservesPitch = clipPreservePitch(clip)
           if (video.playbackRate !== targetRate) video.playbackRate = targetRate
           const threshold = playing && !reverse ? 0.18 * Math.max(1, playbackRate) : 0.001
@@ -561,7 +562,7 @@ export class MediaRuntime {
         if (active) {
           activeMedia.add(`a:${clip.id}`)
           const reverse = (playing && playbackRate < 0) || Boolean(clip.reversed)
-          const targetRate = (playbackRate > 0 ? playbackRate : 1) * clipSpeed(clip)
+          const targetRate = (playbackRate > 0 ? playbackRate : 1) * instantSpeedAt(clip, playhead - clip.start)
           audio.preservesPitch = clipPreservePitch(clip)
           if (audio.playbackRate !== targetRate) audio.playbackRate = targetRate
           const threshold = playing && !reverse ? 0.18 * Math.max(1, playbackRate) : 0.001

@@ -17,6 +17,8 @@ import { Icon, type IconName } from './Icon'
 import { Range } from './Range'
 import { ClipContextMenu } from './ClipContextMenu'
 import { ClipWaveform } from './ClipWaveform'
+import { TimelineOverview } from './TimelineOverview'
+import { hoverTimeFromPointer, loadHoverPreviewEnabled, saveHoverPreviewEnabled } from '../lib/hoverPreview'
 import { loadAudioScrubEnabled, playScrubGrain, saveAudioScrubEnabled } from '../lib/audioScrub'
 
 const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
@@ -121,6 +123,18 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const commitHistorySnapshot = useProjectStore((state) => state.commitHistorySnapshot)
   const layoutMode = useLayoutMode()
   const labelWidth = trackLabelWidth(layoutMode)
+  const hoverPreviewEnabled = useProjectStore((state) => state.hoverPreviewEnabled)
+  const setHoverPreviewEnabled = useProjectStore((state) => state.setHoverPreviewEnabled)
+  const setHoverTime = useProjectStore((state) => state.setHoverTime)
+  const playing = useProjectStore((state) => state.playing)
+  const createCompoundClip = useProjectStore((state) => state.createCompoundClip)
+  const closeCompoundClip = useProjectStore((state) => state.closeCompoundClip)
+  const activeSequenceId = useProjectStore((state) => state.activeSequenceId)
+  const trimMode = useProjectStore((state) => state.trimMode)
+  const setTrimMode = useProjectStore((state) => state.setTrimMode)
+  useEffect(() => {
+    setHoverPreviewEnabled(loadHoverPreviewEnabled())
+  }, [setHoverPreviewEnabled])
 
   const totalDuration = useMemo(() => {
     const clipEnd = clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0)
@@ -450,6 +464,25 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
         <button type="button" className={`btn btn-quiet ${tool === 'slide' ? 'btn-primary' : ''}`} data-testid="slide-tool" aria-pressed={tool === 'slide'} aria-label="Slide" onClick={() => setTool(tool === 'slide' ? 'select' : 'slide')} title="Slide"><Icon name="slide" /><span className="btn-label">Slide</span></button>
         <button type="button" className={`btn btn-quiet ${tool === 'roll' ? 'btn-primary' : ''}`} data-testid="roll-tool" aria-pressed={tool === 'roll'} aria-label="Roll" onClick={() => setTool(tool === 'roll' ? 'select' : 'roll')} title="Roll"><Icon name="roll" /><span className="btn-label">Roll</span></button>
         <button type="button" className={`btn btn-quiet ${ripple ? 'btn-primary' : ''}`} data-testid="ripple-toggle" aria-pressed={ripple} aria-label="Ripple editing" onClick={() => setRipple(!ripple)} title="Ripple editing"><Icon name="ripple" /><span className="btn-label">Ripple</span></button>
+        <button type="button" className={`btn btn-quiet btn-icon ${trimMode ? 'btn-primary' : ''}`} data-testid="trim-mode" aria-pressed={trimMode} aria-label="Trim mode" onClick={() => setTrimMode(!trimMode)} title="Trim mode (T)"><Icon name="markIn" /></button>
+        <button type="button" className="btn btn-quiet btn-icon" data-testid="make-compound" aria-label="Create compound clip" onClick={createCompoundClip} title="Create compound clip"><Icon name="copy" /></button>
+        {activeSequenceId ? <button type="button" className="btn btn-quiet btn-icon" data-testid="close-compound" aria-label="Back to timeline" onClick={closeCompoundClip} title="Back to timeline"><Icon name="back" /></button> : null}
+        <button
+          type="button"
+          className={`btn btn-quiet btn-icon ${hoverPreviewEnabled ? 'btn-primary' : ''}`}
+          data-testid="hover-preview-toggle"
+          aria-pressed={hoverPreviewEnabled}
+          aria-label="Hover preview"
+          title="Hover preview"
+          onClick={() => {
+            const next = !hoverPreviewEnabled
+            setHoverPreviewEnabled(next)
+            saveHoverPreviewEnabled(next)
+            if (!next) setHoverTime(null)
+          }}
+        >
+          <Icon name="forward" />
+        </button>
         <button type="button" className="btn btn-quiet" data-testid="mark-in" aria-label="Mark in" onClick={markIn} title="Mark in (I)"><Icon name="markIn" /><span className="btn-label">In</span></button>
         <button type="button" className="btn btn-quiet" data-testid="mark-out" aria-label="Mark out" onClick={markOut} title="Mark out (O)"><Icon name="markOut" /><span className="btn-label">Out</span></button>
         <button type="button" className="btn btn-quiet" data-testid="clear-inout" aria-label="Clear in and out" onClick={clearInOut} title="Clear in/out"><Icon name="close" /><span className="btn-label">Clear</span></button>
@@ -575,15 +608,21 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           <Icon name="help" />
         </button>
       </div>
+      <TimelineOverview duration={totalDuration} viewportWidth={typeof window === 'undefined' ? 800 : window.innerWidth} labelWidth={labelWidth} />
       <div
         className="timeline-scroll"
         onPointerMove={(event) => {
+          if (hoverPreviewEnabled && !playing && !dragRef.current) {
+            const rect = event.currentTarget.getBoundingClientRect()
+            setHoverTime(hoverTimeFromPointer(event.clientX, event.currentTarget.scrollLeft, labelWidth, rect.left, pxPerSecond))
+          }
           if (tool !== 'blade') {
             if (bladeX != null) setBladeX(null)
             return
           }
           setBladeX(event.clientX)
         }}
+        onPointerLeave={() => setHoverTime(null)}
         ref={scrollRef}
         tabIndex={-1}
         data-testid="timeline-scroll"

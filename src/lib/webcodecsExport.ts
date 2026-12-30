@@ -13,6 +13,7 @@ export interface WebCodecsExportOptions {
   assets: MediaAsset[]
   tracks: Track[]
   transitions?: import('../types').TimelineTransition[]
+  sequences?: import('../types').NestedSequence[]
   transparent?: boolean
   width: number
   height: number
@@ -110,6 +111,11 @@ async function encodeAudio(
 export async function exportTimelineWebCodecs(
   options: WebCodecsExportOptions,
 ): Promise<{ blob: Blob; filename: string }> {
+  if (options.sequences?.length) {
+    const { flattenTimeline } = await import('./compound')
+    const flat = flattenTimeline(options.clips, options.sequences, options.tracks, options.transitions ?? [])
+    options = { ...options, clips: flat.clips, tracks: flat.tracks, transitions: flat.transitions }
+  }
   if (!(await canUseWebCodecsExport(options.container))) {
     throw new Error('WebCodecs export is not available in this browser.')
   }

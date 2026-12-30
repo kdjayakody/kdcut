@@ -4,6 +4,7 @@ pub mod model;
 pub mod ops;
 pub mod ops_ext;
 mod protocol;
+pub mod speed_ramp;
 mod time;
 
 use wasm_bindgen::prelude::*;
@@ -85,6 +86,8 @@ mod tests {
             fit: None,
             reversed: None,
             speed: None,
+            speed_curve: None,
+            compound_id: None,
             preserve_pitch: None,
             eq: None,
             compressor: None,
@@ -125,6 +128,7 @@ mod tests {
             frame_rate: None,
             in_point: None,
             out_point: None,
+            sequences: vec![],
         };
         let (next, message) = crate::ops::split_clip(&state, "clip_1", 2.0, "clip_2").unwrap();
         assert_eq!(message, "Clip split at playhead");
@@ -146,6 +150,7 @@ mod tests {
             frame_rate: Some(30.0),
             in_point: None,
             out_point: None,
+            sequences: vec![],
         };
         let (next, _) = crate::ops::split_clip(&state, "clip_1", 10.89, "clip_2").unwrap();
         let expected = (10.89 * 30.0_f64).round() / 30.0;

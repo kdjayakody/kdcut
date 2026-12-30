@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_SHORTCUTS, chordFromEvent, displayChord, findConflicts, loadKeymap, resetKeymap, saveKeymap } from '../lib/keymap'
 
 interface ShortcutsModalProps {
   open: boolean
@@ -37,6 +38,9 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
   const closeButton = useRef<HTMLButtonElement>(null)
+  const [keymap, setKeymap] = useState(loadKeymap)
+  const [recordingId, setRecordingId] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<string | null>(null)
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement
@@ -53,7 +57,26 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
       className="modal-backdrop"
       role="dialog"
       onKeyDown={(event) => {
-        // Close is the only interactive element in this dialog.
+        if (recordingId) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.key === 'Escape') {
+            setRecordingId(null)
+            return
+          }
+          const chord = chordFromEvent(event.nativeEvent)
+          const conflicts = findConflicts(keymap, recordingId, [chord])
+          if (conflicts.length > 0) {
+            setConflict(`Already used by ${conflicts.join(', ')}`)
+            return
+          }
+          const next = { ...keymap, [recordingId]: [chord] }
+          setKeymap(next)
+          saveKeymap(next)
+          setRecordingId(null)
+          setConflict(null)
+          return
+        }
         if (event.key === 'Tab') {
           event.preventDefault()
           closeButton.current?.focus()
@@ -79,7 +102,28 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
             Click the timeline to resume shortcuts.
             Jumping to cuts or markers keeps your clip selection.
           </p>
-          {SHORTCUTS.map((item) => (
+          {DEFAULT_SHORTCUTS.map((item) => (
+            <div className="shortcut-row" key={item.id}>
+              <span>{item.label}</span>
+              <span className="shortcut-keys">
+                {(keymap[item.id] ?? []).map((key) => (
+                  <kbd key={key}>{displayChord(key)}</kbd>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  data-testid={`remap-${item.id}`}
+                  onClick={() => {
+                    setRecordingId(item.id)
+                    setConflict(null)
+                  }}
+                >
+                  {recordingId === item.id ? 'Press keys' : 'Change'}
+                </button>
+              </span>
+            </div>
+          ))}
+          {SHORTCUTS.filter((item) => item.label.includes('Wheel') || item.label.includes('Click') || item.label.includes('Esc')).map((item) => (
             <div className="shortcut-row" key={item.label}>
               <span>{item.label}</span>
               <span className="shortcut-keys">
@@ -89,6 +133,19 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
               </span>
             </div>
           ))}
+          {conflict ? <p className="hint" data-testid="shortcut-conflict">{conflict}</p> : null}
+          <button
+            type="button"
+            className="btn"
+            data-testid="reset-shortcuts"
+            onClick={() => {
+              setKeymap(resetKeymap())
+              setConflict(null)
+              setRecordingId(null)
+            }}
+          >
+            Reset to defaults
+          </button>
         </div>
       </div>
     </div>

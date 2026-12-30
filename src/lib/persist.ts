@@ -25,6 +25,7 @@ export type SavedHistoryEntry =
       inPoint: number | null
       outPoint: number | null
       ripple: boolean
+      sequences?: import('../types').NestedSequence[]
     }
 
 export interface SavedProjectHistory {
@@ -73,6 +74,7 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
       delete parsed.frameRate
     }
     if (parsed.ripple !== undefined) parsed.ripple = Boolean(parsed.ripple)
+    if (parsed.sequences !== undefined && !Array.isArray(parsed.sequences)) delete parsed.sequences
     if (parsed.timelineScrollLeft !== undefined) {
       const left = typeof parsed.timelineScrollLeft === 'string'
         ? Number(parsed.timelineScrollLeft)
@@ -139,7 +141,7 @@ function sanitizeClip(value: unknown, assetIds: Set<string>): TimelineClip | 'mi
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.trackId !== 'string') return null
   if (typeof value.kind !== 'string') return null
   const assetId = typeof value.assetId === 'string' ? value.assetId : undefined
-  if (assetId && !assetIds.has(assetId) && value.kind !== 'text' && value.kind !== 'generated') {
+  if (assetId && !assetIds.has(assetId) && value.kind !== 'text' && value.kind !== 'generated' && value.kind !== 'compound') {
     return 'missing-asset'
   }
   return value as unknown as TimelineClip
@@ -205,6 +207,7 @@ function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHisto
       inPoint: typeof value.inPoint === 'number' ? value.inPoint : null,
       outPoint: typeof value.outPoint === 'number' ? value.outPoint : null,
       ripple: value.ripple === true,
+      sequences: Array.isArray(value.sequences) ? value.sequences as import('../types').NestedSequence[] : undefined,
     }
   }
   if (Array.isArray(value.tracks) && value.clips === undefined && value.markers === undefined) {
