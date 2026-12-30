@@ -1,9 +1,23 @@
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 import { clampFades, supportsVisualFade } from './fade'
 import { loadMediaBlob } from './idb'
-import type { MediaAsset, ProjectSnapshot } from '../types'
+import type { MediaAsset, ProjectSnapshot, TimelineClip, TimelineMarker } from '../types'
 
 const STORAGE_KEY = 'kdcut.project.v1'
+const HISTORY_KEY = 'kdcut.project.history.v1'
+const MAX_SAVED_HISTORY = 50
+
+export type SavedHistoryEntry =
+  | TimelineClip[]
+  | { width: number; height: number }
+  | { markers: TimelineMarker[] }
+  | { clips: TimelineClip[]; fromId: string; toId: string }
+
+export interface SavedProjectHistory {
+  version: 1
+  past: SavedHistoryEntry[]
+  future: SavedHistoryEntry[]
+}
 
 export function saveProjectSnapshot(snapshot: ProjectSnapshot): boolean {
   try {
@@ -74,6 +88,129 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
 export function clearProjectSnapshot(): void {
   try {
     localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Ignore storage access errors.
+  }
+  clearProjectHistory()
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function sanitizeClip(value: unknown, assetIds: Set<string>): TimelineClip | 'missing-asset' | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.trackId !== 'string') return null
+  if (typeof value.kind !== 'string') return null
+  const assetId = typeof value.assetId === 'string' ? value.assetId : undefined
+  if (assetId && !assetIds.has(assetId) && value.kind !== 'text' && value.kind !== 'generated') {
+    return 'missing-asset'
+  }
+  return value as unknown as TimelineClip
+}
+
+function sanitizeClips(value: unknown, assetIds: Set<string>): TimelineClip[] | null {
+  if (!Array.isArray(value)) return null
+  const clips: TimelineClip[] = []
+  for (const item of value) {
+    const clip = sanitizeClip(item, assetIds)
+    if (clip === 'missing-asset') continue
+    if (!clip) return null
+    clips.push(clip)
+  }
+  return clips
+}
+
+function sanitizeMarker(value: unknown): TimelineMarker | null {
+  if (!isRecord(value) || typeof value.id !== 'string') return null
+  const time = typeof value.time === 'string' ? Number(value.time) : value.time
+  return {
+    id: value.id,
+    time: typeof time === 'number' && Number.isFinite(time) && time >= 0 ? time : 0,
+    label: typeof value.label === 'string' ? value.label : 'Marker',
+    color: typeof value.color === 'string' ? value.color : '#ff6b4a',
+  }
+}
+
+function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHistoryEntry | null {
+  if (Array.isArray(value)) return sanitizeClips(value, assetIds)
+  if (!isRecord(value)) return null
+  if (Array.isArray(value.markers) && value.clips === undefined && value.width === undefined) {
+    const markers: TimelineMarker[] = []
+    for (const item of value.markers) {
+      const marker = sanitizeMarker(item)
+      if (!marker) return null
+      markers.push(marker)
+    }
+    return { markers }
+  }
+  if (typeof value.fromId === 'string' && typeof value.toId === 'string') {
+    const clips = sanitizeClips(value.clips, assetIds)
+    if (!clips) return null
+    const ids = new Set(clips.map((clip) => clip.id))
+    if (!ids.has(value.fromId) || !ids.has(value.toId)) return { clips, fromId: '', toId: '' }
+    return { clips, fromId: value.fromId, toId: value.toId }
+  }
+  if (typeof value.width === 'number' && typeof value.height === 'number') {
+    if (!Number.isSafeInteger(value.width) || !Number.isSafeInteger(value.height)) return null
+    if (value.width <= 0 || value.height <= 0) return null
+    return { width: value.width, height: value.height }
+  }
+  return null
+}
+
+function boundHistory(entries: SavedHistoryEntry[]): SavedHistoryEntry[] {
+  return entries.length > MAX_SAVED_HISTORY ? entries.slice(entries.length - MAX_SAVED_HISTORY) : entries
+}
+
+export function saveProjectHistory(history: SavedProjectHistory): boolean {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify({
+      version: 1,
+      past: boundHistory(history.past),
+      future: boundHistory(history.future),
+    }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadProjectHistory(assetIds: Iterable<string> = []): SavedProjectHistory | null {
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(HISTORY_KEY)
+  } catch {
+    return null
+  }
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!isRecord(parsed) || parsed.version !== 1) return null
+    if (!Array.isArray(parsed.past) || !Array.isArray(parsed.future)) return null
+    const ids = new Set(assetIds)
+    const past: SavedHistoryEntry[] = []
+    const future: SavedHistoryEntry[] = []
+    for (const entry of parsed.past) {
+      const sanitized = sanitizeHistoryEntry(entry, ids)
+      if (!sanitized) return null
+      if ('fromId' in sanitized && (!sanitized.fromId || !sanitized.toId)) continue
+      past.push(sanitized)
+    }
+    for (const entry of parsed.future) {
+      const sanitized = sanitizeHistoryEntry(entry, ids)
+      if (!sanitized) return null
+      if ('fromId' in sanitized && (!sanitized.fromId || !sanitized.toId)) continue
+      future.push(sanitized)
+    }
+    return { version: 1, past: boundHistory(past), future: boundHistory(future) }
+  } catch {
+    return null
+  }
+}
+
+export function clearProjectHistory(): void {
+  try {
+    localStorage.removeItem(HISTORY_KEY)
   } catch {
     // Ignore storage access errors.
   }

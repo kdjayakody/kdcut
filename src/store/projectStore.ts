@@ -5,9 +5,12 @@ import { generateSampleVideoBlob } from '../lib/demo'
 import { importMediaBlob, importMediaFile } from '../lib/media'
 import {
   clearProjectSnapshot,
+  loadProjectHistory,
   loadProjectSnapshot,
   rehydrateAssets,
+  saveProjectHistory,
   saveProjectSnapshot,
+  type SavedHistoryEntry,
 } from '../lib/persist'
 import { nextEditPoint } from '../lib/editPoints'
 import { clamp, snapTime } from '../lib/time'
@@ -183,6 +186,23 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     clips: state.clips,
     tracks: state.tracks,
     markers: state.markers,
+  }
+}
+
+function serializeHistoryEntry(entry: HistoryEntry): SavedHistoryEntry {
+  if (Array.isArray(entry)) return cloneClips(entry)
+  if ('markers' in entry) return { markers: entry.markers.map((marker) => ({ ...marker })) }
+  if ('fromId' in entry) {
+    return { clips: cloneClips(entry.clips), fromId: entry.fromId, toId: entry.toId }
+  }
+  return { width: entry.width, height: entry.height }
+}
+
+function historyFromState(state: EditorState) {
+  return {
+    version: 1 as const,
+    past: state.past.map(serializeHistoryEntry),
+    future: state.future.map(serializeHistoryEntry),
   }
 }
 
@@ -1143,6 +1163,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       return
     }
     const assets = await rehydrateAssets(snapshot.assets)
+    const history = loadProjectHistory(assets.map((asset) => asset.id))
     set({
       projectName: snapshot.projectName,
       width: snapshot.width,
@@ -1151,13 +1172,17 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
       markers: snapshot.markers ?? [],
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
+      past: history?.past ?? [],
+      future: history?.future ?? [],
       hydrated: true,
       statusMessage: assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,
     })
   },
 
   persist: () => {
-    set({ saveFailed: !saveProjectSnapshot(snapshotFromState(get())) })
+    const saved = saveProjectSnapshot(snapshotFromState(get()))
+    if (saved) saveProjectHistory(historyFromState(get()))
+    set({ saveFailed: !saved })
   },
 
   setPxPerSecond: (value, minimum = 20) => set({ pxPerSecond: clamp(value, minimum, 240) }),
