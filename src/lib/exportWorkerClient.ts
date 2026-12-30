@@ -4,7 +4,9 @@ import { exportTimelineWebCodecs, type WebCodecsExportOptions } from './webcodec
 let nextId = 1
 
 export function canUseExportWorker(): boolean {
-  return typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+  // Audio mixing uses OfflineAudioContext, which dedicated workers do not expose,
+  // so the worker export fails and the main thread repeats the whole export.
+  return false
 }
 
 export async function runExportInWorker(
