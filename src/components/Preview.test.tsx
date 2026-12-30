@@ -50,6 +50,16 @@ describe('Preview transport accessibility', () => {
     expect(htmlAt725).toContain('aria-valuetext="00:00:07:08"')
   })
 
+  it('exposes the loop toggle as a pressed button', () => {
+    useProjectStore.setState({ loopPlayback: false })
+    expect(renderToStaticMarkup(<Preview />)).toContain('aria-pressed="false"')
+    useProjectStore.setState({ loopPlayback: true })
+    const html = renderToStaticMarkup(<Preview />)
+    expect(html).toContain('data-testid="loop-toggle"')
+    expect(html).toContain('aria-pressed="true"')
+    expect(html).toContain('aria-label="Disable loop playback"')
+  })
+
   it('announces volume as a percentage or Muted on the volume slider', () => {
     useProjectStore.setState({ volume: 0.75, muted: false })
     const htmlUnmuted = renderToStaticMarkup(<Preview />)

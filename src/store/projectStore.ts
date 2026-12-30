@@ -130,6 +130,7 @@ interface EditorState {
   playhead: number
   playing: boolean
   playbackRate: number
+  loopPlayback: boolean
   volume: number
   muted: boolean
   pxPerSecond: number
@@ -143,6 +144,7 @@ interface EditorState {
   setPlayhead: (time: number) => void
   setPlaying: (playing: boolean) => void
   togglePlay: () => void
+  toggleLoop: () => void
   shuttleBackward: () => void
   pausePlayback: () => void
   shuttleForward: () => void
@@ -263,6 +265,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   playhead: 0,
   playing: false,
   playbackRate: 1,
+  loopPlayback: false,
   volume: 1,
   muted: false,
   pxPerSecond: 80,
@@ -292,6 +295,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     }
     set({ playing: !playing, playbackRate: 1 })
   },
+
+  toggleLoop: () => set(({ loopPlayback }) => ({ loopPlayback: !loopPlayback })),
 
   shuttleBackward: () => {
     const { playing, playbackRate, playhead, duration } = get()

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { mediaRuntime } from '../engine/runtime'
+import { advancePlayhead } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
@@ -64,12 +65,14 @@ export function Preview() {
   const assets = useProjectStore((state) => state.assets)
   const playing = useProjectStore((state) => state.playing)
   const playbackRate = useProjectStore((state) => state.playbackRate)
+  const loopPlayback = useProjectStore((state) => state.loopPlayback)
   const playhead = useProjectStore((state) => state.playhead)
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
   const duration = useProjectStore((state) => state.duration)
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
+  const toggleLoop = useProjectStore((state) => state.toggleLoop)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
   const setVolume = useProjectStore((state) => state.setVolume)
@@ -137,18 +140,22 @@ export function Preview() {
 
       const current = useProjectStore.getState()
       if (current.playing) {
-        const next = current.playhead + dt * current.playbackRate
         const total = Math.max(
           current.clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0),
           1,
         )
-        if (current.playbackRate > 0 && next >= total) {
-          useProjectStore.setState({ playhead: total, playing: false, playbackRate: 1 })
-        } else if (current.playbackRate < 0 && next <= 0) {
-          useProjectStore.setState({ playhead: 0, playing: false, playbackRate: 1 })
-        } else {
-          useProjectStore.setState({ playhead: next })
-        }
+        const advanced = advancePlayhead({
+          playhead: current.playhead,
+          dt,
+          rate: current.playbackRate,
+          duration: total,
+          loop: current.loopPlayback,
+        })
+        useProjectStore.setState({
+          playhead: advanced.playhead,
+          playing: advanced.playing,
+          playbackRate: advanced.playing ? advanced.rate : 1,
+        })
       }
 
       const latest = useProjectStore.getState()
@@ -257,6 +264,17 @@ export function Preview() {
             onClick={() => stepFrame(1)}
           >
             <Icon name="forward" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon"
+            data-testid="loop-toggle"
+            aria-label={loopPlayback ? 'Disable loop playback' : 'Enable loop playback'}
+            aria-pressed={loopPlayback}
+            title={loopPlayback ? 'Loop playback on' : 'Loop playback off'}
+            onClick={toggleLoop}
+          >
+            <Icon name="loop" />
           </button>
         </div>
         <div className="transport-volume">

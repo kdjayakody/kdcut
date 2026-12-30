@@ -319,6 +319,15 @@ it('keeps the out point when editing only the in point of a split clip', () => {
   expect(useProjectStore.getState().clips[0]).toMatchObject({ trimIn: 2, trimOut: 3 })
 })
 
+it('toggles loop playback without changing the timeline', () => {
+  seedStore([sampleVideoAsset], [sampleVideoClip])
+  expect(useProjectStore.getState().loopPlayback).toBe(false)
+  useProjectStore.getState().toggleLoop()
+  expect(useProjectStore.getState().loopPlayback).toBe(true)
+  useProjectStore.getState().toggleLoop()
+  expect(useProjectStore.getState().loopPlayback).toBe(false)
+})
+
 it('wraps playback only at the endpoints, not at adjacent scrub steps', () => {
   seedStore([sampleVideoAsset], [sampleVideoClip], 4.99)
   const { togglePlay, shuttleForward, shuttleBackward, setPlayhead } = useProjectStore.getState()
