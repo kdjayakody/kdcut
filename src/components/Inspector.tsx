@@ -15,6 +15,7 @@ import { Icon, type IconName } from './Icon'
 import { DeviceTools } from './DeviceTools'
 import { MediaInfo } from './MediaInfo'
 import { Range } from './Range'
+import { BackgroundControls, LookPanel } from './LookPanel'
 
 const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
   video: { name: 'Video clip', icon: 'video' },
@@ -22,6 +23,7 @@ const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
   image: { name: 'Image clip', icon: 'image' },
   text: { name: 'Text clip', icon: 'text' },
   generated: { name: 'Generated clip', icon: 'video' },
+  adjustment: { name: 'Adjustment layer', icon: 'video' },
 }
 
 interface PercentFieldProps {
@@ -153,7 +155,8 @@ function ClipTools({ clip }: { clip: NonNullable<ReturnType<typeof selectInspect
           </div>
         ))}
       </section>
-      {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
+            <LookPanel clip={clip} />
+            {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
         <section className="group">
           <h3>Video denoise</h3>
           <label className="field" htmlFor="denoise-luma">
@@ -442,6 +445,7 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
         ) : !clip ? (
           <>
           <ProjectSummary />
+          <BackgroundControls />
           <TrackEffects />
           </>
         ) : (

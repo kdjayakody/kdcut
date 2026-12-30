@@ -50,7 +50,7 @@ function succeed(timeline: TimelineState, inverse: EngineCommand, message: strin
 }
 
 function sourceDuration(clip: TimelineClip, source: number | null): number {
-  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated') {
+  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated' || clip.kind === 'adjustment') {
     return Number.POSITIVE_INFINITY
   }
   return source ?? clip.trimOut
@@ -125,6 +125,7 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
   }
   if (patch.multicamAngle !== undefined) next.multicamAngle = Number.isFinite(patch.multicamAngle) ? Math.max(0, patch.multicamAngle) : clip.multicamAngle
   if (patch.voice !== undefined) next.voice = patch.voice
+  if (patch.look !== undefined) next.look = patch.look
   if (patch.linkGroupId !== undefined) {
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId
     else delete next.linkGroupId

@@ -14,6 +14,26 @@ import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
 import { Range } from './Range'
 
+function previewCompose(
+  transitions: ReturnType<typeof useProjectStore.getState>['transitions'],
+  neighbors?: Awaited<ReturnType<typeof collectNeighborFrames>>,
+) {
+  const state = useProjectStore.getState()
+  const compare = (window as Window & { __kdcutCompare?: { mode: 'off' | 'split' | 'toggle'; split: number; showOriginal: boolean; clipId: string | null } }).__kdcutCompare
+  return {
+    transitions,
+    neighbors,
+    background: state.background,
+    compare: compare && compare.mode !== 'off' ? {
+      enabled: true,
+      mode: compare.mode === 'toggle' ? 'toggle' as const : 'split' as const,
+      split: compare.split,
+      showOriginal: compare.mode === 'toggle' ? compare.showOriginal : false,
+      clipId: compare.clipId,
+    } : undefined,
+  }
+}
+
 function EmptyState() {
   const assets = useProjectStore((state) => state.assets)
   const busy = useProjectStore((state) => Boolean(state.busyLabel))
@@ -80,6 +100,11 @@ export function Preview() {
   const duration = useProjectStore((state) => state.duration)
   const transitions = useProjectStore((state) => state.transitions)
   const [showScopes, setShowScopes] = useState(false)
+  const [compareMode, setCompareMode] = useState<'off' | 'split' | 'toggle'>('off')
+  const [compareSplit, setCompareSplit] = useState(0.5)
+  const [showOriginal, setShowOriginal] = useState(false)
+  const selectedClipId = useProjectStore((state) => state.selectedClipId)
+  const background = useProjectStore((state) => state.background)
   const frameRate = useProjectStore((state) => state.frameRate)
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
@@ -93,6 +118,30 @@ export function Preview() {
   const { dragging, dropHandlers } = useFileDrop()
 
   useEffect(() => {
+    ;(window as Window & { __kdcutCompare?: unknown }).__kdcutCompare = {
+      mode: compareMode,
+      split: compareSplit,
+      showOriginal,
+      clipId: selectedClipId,
+    }
+  }, [compareMode, compareSplit, showOriginal, selectedClipId])
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.key === '\\' && compareMode === 'toggle') setShowOriginal(true)
+    }
+    const up = (event: KeyboardEvent) => {
+      if (event.key === '\\') setShowOriginal(false)
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [compareMode])
+
+  useEffect(() => {
     if (playing) return
     const canvas = canvasRef.current
     if (!canvas) return
@@ -100,13 +149,13 @@ export function Preview() {
     if (!ctx) return
 
     mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks, transitions)
-    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks, undefined, { transitions })
+    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks, undefined, previewCompose(transitions))
     previewScheduler.cancelStale()
     void previewScheduler.prepareTimeline(clips, assets, playhead).then(async (frames) => {
       const latest = useProjectStore.getState()
       if (latest.playing) return
       const neighbors = await collectNeighborFrames(previewScheduler, latest.clips, latest.assets, latest.playhead, latest.frameRate)
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions, neighbors })
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, previewCompose(latest.transitions, neighbors))
     }).catch(() => undefined)
     previewScheduler.prefetch(clips, assets, playhead, frameRate)
 
@@ -121,7 +170,7 @@ export function Preview() {
         latest.height,
         latest.tracks,
         undefined,
-        { transitions: latest.transitions },
+        previewCompose(latest.transitions),
       )
       void previewScheduler.prepareTimeline(latest.clips, latest.assets, latest.playhead).then(async (frames) => {
         if (useProjectStore.getState().playing) return
@@ -135,7 +184,7 @@ export function Preview() {
           latest.height,
           latest.tracks,
           frames,
-          { transitions: latest.transitions, neighbors },
+          previewCompose(latest.transitions, neighbors),
         )
       }).catch(() => undefined)
     }
@@ -160,7 +209,7 @@ export function Preview() {
         image.removeEventListener('load', redraw)
       }
     }
-  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate, transitions])
+  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate, transitions, background, compareMode, compareSplit, showOriginal, selectedClipId])
 
   useEffect(() => {
     if (!playing) return
@@ -208,7 +257,7 @@ export function Preview() {
         latest.tracks,
         latest.transitions,
       )
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, undefined, { transitions: latest.transitions })
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, undefined, previewCompose(latest.transitions))
       previewScheduler.prefetch(latest.clips, latest.assets, latest.playhead, latest.frameRate)
       if (latest.playing) {
         frame = requestAnimationFrame(tick)
@@ -259,6 +308,15 @@ export function Preview() {
         <button type="button" className="btn btn-quiet" data-testid="toggle-scopes" aria-pressed={showScopes} onClick={() => setShowScopes((value) => !value)}>
           Scopes
         </button>
+        <button type="button" className="btn btn-quiet" data-testid="compare-split" aria-pressed={compareMode === 'split'} onClick={() => setCompareMode((mode) => mode === 'split' ? 'off' : 'split')}>
+          Compare
+        </button>
+        <button type="button" className="btn btn-quiet" data-testid="compare-toggle" aria-pressed={compareMode === 'toggle'} onClick={() => setCompareMode((mode) => mode === 'toggle' ? 'off' : 'toggle')}>
+          Hold original
+        </button>
+        {compareMode === 'split' ? (
+          <input aria-label="Compare divider" data-testid="compare-divider" type="range" min={0} max={1} step={0.01} value={compareSplit} onChange={(event) => setCompareSplit(Number(event.target.value))} />
+        ) : null}
         <VoiceoverRecorder />
       </div>
       <div className="transport">

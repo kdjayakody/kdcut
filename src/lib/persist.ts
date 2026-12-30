@@ -139,7 +139,7 @@ function sanitizeClip(value: unknown, assetIds: Set<string>): TimelineClip | 'mi
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.trackId !== 'string') return null
   if (typeof value.kind !== 'string') return null
   const assetId = typeof value.assetId === 'string' ? value.assetId : undefined
-  if (assetId && !assetIds.has(assetId) && value.kind !== 'text' && value.kind !== 'generated') {
+  if (assetId && !assetIds.has(assetId) && value.kind !== 'text' && value.kind !== 'generated' && value.kind !== 'adjustment') {
     return 'missing-asset'
   }
   return value as unknown as TimelineClip

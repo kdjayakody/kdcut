@@ -1,9 +1,11 @@
 import type { ClipKeyframes } from './lib/keyframes'
 import type { VoiceEffectSettings } from './lib/audioDsp'
 import type { TimelineTransition } from './lib/transitions'
+import type { CanvasBackground, ClipLook } from './lib/clipLook'
 
 export type MediaKind = 'video' | 'audio' | 'image'
-export type ClipKind = 'video' | 'audio' | 'image' | 'text' | 'generated'
+export type ClipKind = 'video' | 'audio' | 'image' | 'text' | 'generated' | 'adjustment'
+export type { CanvasBackground, ClipLook }
 export type TrackKind = 'video' | 'text' | 'audio'
 export type FitMode = 'fit' | 'fill'
 export type { ClipKeyframes, TimelineTransition, VoiceEffectSettings }
@@ -115,6 +117,7 @@ export interface TimelineClip {
   stabilizeCache?: string
   multicamGroupId?: string
   multicamAngle?: number
+  look?: ClipLook
 }
 
 export const PROJECT_FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const
@@ -138,6 +141,7 @@ export interface ProjectSnapshot {
   inPoint?: number | null
   outPoint?: number | null
   ripple?: boolean
+  background?: CanvasBackground
 }
 
 export interface AspectPreset {
