@@ -53,6 +53,8 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const trimClip = useProjectStore((state) => state.trimClip)
   const setClipFade = useProjectStore((state) => state.setClipFade)
   const persist = useProjectStore((state) => state.persist)
+  const toggleTrackMute = useProjectStore((state) => state.toggleTrackMute)
+  const toggleTrackSolo = useProjectStore((state) => state.toggleTrackSolo)
   const splitSelected = useProjectStore((state) => state.splitSelected)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
@@ -571,6 +573,32 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
               <div className="track-label" title={track.name}>
                 <Icon name={TRACK_ICONS[track.kind]} size={15} />
                 <span>{trackLabelText(track.name, layoutMode)}</span>
+                {track.kind !== 'text' ? (
+                  <span className="track-mix">
+                    <button
+                      type="button"
+                      className="btn btn-quiet track-mix-btn"
+                      data-testid={`track-mute-${track.id}`}
+                      aria-pressed={Boolean(track.muted)}
+                      aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
+                      title={track.muted ? 'Unmute track' : 'Mute track'}
+                      onClick={() => toggleTrackMute(track.id)}
+                    >
+                      M
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-quiet track-mix-btn"
+                      data-testid={`track-solo-${track.id}`}
+                      aria-pressed={Boolean(track.solo)}
+                      aria-label={track.solo ? `Unsolo ${track.name}` : `Solo ${track.name}`}
+                      title="Solo track. Alt-click to solo only this track."
+                      onClick={(event) => toggleTrackSolo(track.id, event.altKey)}
+                    >
+                      S
+                    </button>
+                  </span>
+                ) : null}
               </div>
               <div
                 className="track-lane"

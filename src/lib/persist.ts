@@ -1,7 +1,7 @@
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 import { clampFades, supportsVisualFade } from './fade'
 import { loadMediaBlob } from './idb'
-import type { MediaAsset, ProjectSnapshot, TimelineClip, TimelineMarker } from '../types'
+import type { MediaAsset, ProjectSnapshot, TimelineClip, TimelineMarker, Track } from '../types'
 
 const STORAGE_KEY = 'kdcut.project.v1'
 const HISTORY_KEY = 'kdcut.project.history.v1'
@@ -12,6 +12,7 @@ export type SavedHistoryEntry =
   | { width: number; height: number }
   | { markers: TimelineMarker[] }
   | { clips: TimelineClip[]; fromId: string; toId: string }
+  | { tracks: Track[] }
 
 export interface SavedProjectHistory {
   version: 1
@@ -168,6 +169,21 @@ function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHisto
       return { clips, fromId: '', toId: '' }
     }
     return { clips, fromId: value.fromId, toId: value.toId }
+  }
+  if (Array.isArray(value.tracks) && value.clips === undefined && value.markers === undefined) {
+    const tracks: Track[] = []
+    for (const item of value.tracks) {
+      if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return null
+      if (item.kind !== 'video' && item.kind !== 'text' && item.kind !== 'audio') return null
+      tracks.push({
+        id: item.id,
+        kind: item.kind,
+        name: item.name,
+        muted: item.muted === true,
+        solo: item.solo === true,
+      })
+    }
+    return { tracks }
   }
   if (typeof value.width === 'number' && typeof value.height === 'number') {
     if (!Number.isSafeInteger(value.width) || !Number.isSafeInteger(value.height)) return null

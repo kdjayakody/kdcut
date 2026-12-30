@@ -216,7 +216,7 @@ export function Header({ phone }: { phone: boolean }) {
               >
                 <span className="export-menu-title">Export video</span>
                 <span className="export-menu-hint">
-                  Full timeline as WebM or MP4
+                  Full timeline as WebM or MP4. Track mute and solo match preview.
                 </span>
               </button>
               <div className="export-menu-divider" role="separator" />

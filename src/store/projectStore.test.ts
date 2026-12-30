@@ -322,6 +322,20 @@ it('keeps the out point when editing only the in point of a split clip', () => {
   expect(useProjectStore.getState().clips[0]).toMatchObject({ trimIn: 2, trimOut: 3 })
 })
 
+it('solos and mutes tracks and restores them with undo', () => {
+  seedStore([sampleVideoAsset], [sampleVideoClip])
+  useProjectStore.getState().toggleTrackSolo('track_video')
+  expect(useProjectStore.getState().tracks.find((track) => track.id === 'track_video')?.solo).toBe(true)
+  useProjectStore.getState().toggleTrackMute('track_audio')
+  expect(useProjectStore.getState().tracks.find((track) => track.id === 'track_audio')?.muted).toBe(true)
+  useProjectStore.getState().undo()
+  expect(useProjectStore.getState().tracks.find((track) => track.id === 'track_audio')?.muted).toBeFalsy()
+  useProjectStore.getState().undo()
+  expect(useProjectStore.getState().tracks.find((track) => track.id === 'track_video')?.solo).toBeFalsy()
+  useProjectStore.getState().toggleTrackSolo('track_audio', true)
+  expect(useProjectStore.getState().tracks.filter((track) => track.solo).map((track) => track.id)).toEqual(['track_audio'])
+})
+
 it('keeps channel mapping through split, paste, and undo', () => {
   seedStore([sampleVideoAsset], [{ ...sampleVideoClip, channels: 'left' }], 2)
   useProjectStore.getState().splitSelected()

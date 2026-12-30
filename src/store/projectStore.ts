@@ -66,7 +66,8 @@ function cloneClips(clips: TimelineClip[]): TimelineClip[] {
 
 type MarkerEdit = { markers: TimelineMarker[]; session?: symbol }
 type SplitEdit = { clips: TimelineClip[]; fromId: string; toId: string }
-type HistoryEntry = SplitEdit | TimelineClip[] | { width: number; height: number } | MarkerEdit
+type TrackEdit = { tracks: Track[] }
+type HistoryEntry = SplitEdit | TimelineClip[] | { width: number; height: number } | MarkerEdit | TrackEdit
 
 function recordMarkers(state: EditorState, session?: symbol) {
   const last = state.past[state.past.length - 1]
@@ -178,6 +179,8 @@ interface EditorState {
   trimClip: (id: string, edge: 'start' | 'end', time: number) => void
   setClipFade: (id: string, edge: 'in' | 'out', seconds: number) => void
   setClipLabelColor: (hex: string | null) => void
+  toggleTrackMute: (id: string) => void
+  toggleTrackSolo: (id: string, exclusive?: boolean) => void
   splitSelected: () => void
   deleteSelected: () => void
   copySelected: () => void
@@ -220,6 +223,7 @@ function serializeHistoryEntry(entry: HistoryEntry): SavedHistoryEntry {
   if ('fromId' in entry) {
     return { clips: cloneClips(entry.clips), fromId: entry.fromId, toId: entry.toId }
   }
+  if ('tracks' in entry) return { tracks: entry.tracks.map((track) => ({ ...track })) }
   return { width: entry.width, height: entry.height }
 }
 
@@ -836,6 +840,33 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     })
   },
 
+  toggleTrackMute: (id) => {
+    const state = get()
+    const tracks = state.tracks.map((track) =>
+      track.id === id ? { ...track, muted: !track.muted } : track,
+    )
+    set({
+      tracks,
+      past: appendHistory(state.past, { tracks: state.tracks.map((track) => ({ ...track })) }),
+      future: [],
+    })
+    get().persist()
+  },
+
+  toggleTrackSolo: (id, exclusive = false) => {
+    const state = get()
+    const tracks = state.tracks.map((track) => {
+      if (exclusive) return { ...track, solo: track.id === id }
+      return track.id === id ? { ...track, solo: !track.solo } : track
+    })
+    set({
+      tracks,
+      past: appendHistory(state.past, { tracks: state.tracks.map((track) => ({ ...track })) }),
+      future: [],
+    })
+    get().persist()
+  },
+
   setClipLabelColor: (hex) => {
     set((state) => {
       const selected = state.selectedClipIds.length
@@ -1027,6 +1058,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       get().persist()
       return
     }
+    if ('tracks' in previous) {
+      const current = { tracks: get().tracks.map((track) => ({ ...track })) }
+      set({
+        tracks: previous.tracks.map((track) => ({ ...track })),
+        past: nextPast, future: [current, ...get().future].slice(0, MAX_HISTORY),
+        statusMessage: 'Undid track mix',
+      })
+      get().persist()
+      return
+    }
     if (!Array.isArray(previous)) {
       const { width, height, future } = get()
       const current = { width, height }
@@ -1071,6 +1112,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         ...restoreMarkers(get(), next),
         past: appendHistory(get().past, current), future: rest,
         statusMessage: 'Redid marker edit',
+      })
+      get().persist()
+      return
+    }
+    if ('tracks' in next) {
+      const current = { tracks: get().tracks.map((track) => ({ ...track })) }
+      set({
+        tracks: next.tracks.map((track) => ({ ...track })),
+        past: appendHistory(get().past, current), future: rest,
+        statusMessage: 'Redid track mix',
       })
       get().persist()
       return

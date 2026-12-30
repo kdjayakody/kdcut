@@ -982,6 +982,19 @@ input[type="range"]::-moz-range-thumb {
   font-size: 12px;
 }
 
+.track-mix {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.track-mix-btn {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  font-size: 11px;
+}
+
 .track-lane {
   position: relative;
 }
