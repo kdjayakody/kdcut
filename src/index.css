@@ -1474,6 +1474,10 @@ input[type="range"]::-moz-range-thumb {
   font-size: 11px;
 }
 
+.app-shell[data-layout="phone"] .track-label .icon {
+  display: none;
+}
+
 .app-shell[data-layout="phone"] .track-mix-btn {
   width: 20px;
   min-height: 20px;
