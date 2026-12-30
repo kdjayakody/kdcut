@@ -1,5 +1,6 @@
 import { createId } from './ids'
 import { saveMediaBlob } from './idb'
+import { readWebmDurationSeconds, resolveHtmlMediaDuration } from './mediaDuration'
 import { detectKind } from './mime'
 import { DEFAULT_IMAGE_DURATION, type MediaAsset, type MediaKind } from '../types'
 
@@ -32,38 +33,20 @@ function waitForEvent(
   })
 }
 
-async function resolveMediaDuration(media: HTMLMediaElement): Promise<number> {
-  if (Number.isFinite(media.duration) && media.duration > 0) {
-    return media.duration
-  }
-
-  // MediaRecorder blobs often report Infinity until the browser is forced to seek.
-  await new Promise<void>((resolve) => {
-    const finish = () => {
-      media.removeEventListener('seeked', finish)
-      media.removeEventListener('durationchange', finish)
-      resolve()
-    }
-    media.addEventListener('seeked', finish)
-    media.addEventListener('durationchange', finish)
-    try {
-      media.currentTime = 1e10
-    } catch {
-      finish()
-    }
-    window.setTimeout(finish, 1500)
-  })
-
-  const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0
+async function containerDurationOf(blob: Blob): Promise<number | null> {
+  const type = blob.type.toLowerCase()
+  if (!type.includes('webm') && !type.includes('matroska')) return null
   try {
-    media.currentTime = 0
+    return readWebmDurationSeconds(await blob.arrayBuffer())
   } catch {
-    // Ignore reset failures on incomplete media.
+    return null
   }
-  return duration
 }
 
-async function probeVideo(url: string): Promise<{ duration: number; width: number; height: number }> {
+async function probeVideo(
+  url: string,
+  blob: Blob,
+): Promise<{ duration: number; width: number; height: number }> {
   const video = document.createElement('video')
   video.preload = 'auto'
   video.muted = true
@@ -71,7 +54,7 @@ async function probeVideo(url: string): Promise<{ duration: number; width: numbe
   video.src = url
   try {
     await waitForEvent(video, 'loadedmetadata')
-    const duration = await resolveMediaDuration(video)
+    const duration = await resolveHtmlMediaDuration(video, await containerDurationOf(blob))
     return { duration, width: video.videoWidth, height: video.videoHeight }
   } finally {
     video.removeAttribute('src')
@@ -79,13 +62,13 @@ async function probeVideo(url: string): Promise<{ duration: number; width: numbe
   }
 }
 
-async function probeAudio(url: string): Promise<{ duration: number }> {
+async function probeAudio(url: string, blob: Blob): Promise<{ duration: number }> {
   const audio = document.createElement('audio')
   audio.preload = 'auto'
   audio.src = url
   try {
     await waitForEvent(audio, 'loadedmetadata')
-    return { duration: await resolveMediaDuration(audio) }
+    return { duration: await resolveHtmlMediaDuration(audio, await containerDurationOf(blob)) }
   } finally {
     audio.removeAttribute('src')
     audio.load()
@@ -113,12 +96,12 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
 
   try {
     if (kind === 'video') {
-      const meta = await probeVideo(objectUrl)
+      const meta = await probeVideo(objectUrl, file)
       duration = Math.max(meta.duration, 0.1)
       width = meta.width
       height = meta.height
     } else if (kind === 'audio') {
-      const meta = await probeAudio(objectUrl)
+      const meta = await probeAudio(objectUrl, file)
       duration = Math.max(meta.duration, 0.1)
     } else {
       const meta = await probeImage(objectUrl)
