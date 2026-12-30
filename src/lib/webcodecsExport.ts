@@ -11,6 +11,8 @@ export interface WebCodecsExportOptions {
   clips: TimelineClip[]
   assets: MediaAsset[]
   tracks: Track[]
+  transitions?: import('../types').TimelineTransition[]
+  transparent?: boolean
   width: number
   height: number
   duration: number
@@ -187,6 +189,7 @@ export async function exportTimelineWebCodecs(
         options.tracks,
         frames,
         images,
+        { transitions: options.transitions, transparent: options.transparent },
       )
       const timestamp = Math.round((index / frameRate) * 1_000_000)
       const frame = new VideoFrame(canvas as CanvasImageSource, { timestamp, duration: Math.round(1_000_000 / frameRate) })
@@ -213,6 +216,7 @@ export async function exportTimelineWebCodecs(
     startTime: options.startTime,
     volume: options.volume,
     muted: options.muted,
+    transitions: options.transitions,
   })
   options.onProgress(0.9)
 

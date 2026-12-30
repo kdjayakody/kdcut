@@ -5,6 +5,8 @@ export interface RenderFramesOptions {
   clips: TimelineClip[]
   assets: MediaAsset[]
   tracks: Track[]
+  transitions?: import('../types').TimelineTransition[]
+  transparent?: boolean
   width: number
   height: number
   startTime: number
@@ -33,9 +35,9 @@ export async function renderTimelineFrames(
     for (let index = 0; index < frameCount; index += 1) {
       if (options.signal?.aborted) throw new Error('Export cancelled')
       const time = options.startTime + index / frameRate
-      runtime.sync(options.clips, options.assets, time, false, options.volume, options.muted, 1, options.tracks)
+      runtime.sync(options.clips, options.assets, time, false, options.volume, options.muted, 1, options.tracks, options.transitions ?? [])
       await runtime.waitForFrame(options.clips, options.assets, time)
-      runtime.draw(ctx, options.clips, options.assets, time, options.width, options.height, options.tracks)
+      runtime.draw(ctx, options.clips, options.assets, time, options.width, options.height, options.tracks, undefined, { transitions: options.transitions, transparent: options.transparent })
       await onFrame(canvas, index, time)
       options.onProgress?.((index + 1) / frameCount)
     }

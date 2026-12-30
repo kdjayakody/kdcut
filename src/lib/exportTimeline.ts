@@ -32,6 +32,8 @@ export interface ExportOptions {
   volume: number
   muted: boolean
   tracks?: import('../types').Track[]
+  transitions?: import('../types').TimelineTransition[]
+  transparent?: boolean
   frameRate?: number
   startTime?: number
   videoBitsPerSecond?: number
@@ -167,15 +169,16 @@ async function exportTimelineMediaRecorder(
   let recorder: MediaRecorder | null = null
 
   try {
-    exportRuntime.sync(options.clips, options.assets, startTime, false, options.volume, options.muted, 1, options.tracks ?? [])
+    exportRuntime.setComposeOptions({ transparent: options.transparent, transitions: options.transitions })
+    exportRuntime.sync(options.clips, options.assets, startTime, false, options.volume, options.muted, 1, options.tracks ?? [], options.transitions ?? [])
     await exportRuntime.waitForFrame(options.clips, options.assets, startTime)
     // Draw once so reversed clips have a decoded frame cached before playback starts seeking.
-    exportRuntime.draw(ctx, options.clips, options.assets, startTime, options.width, options.height, options.tracks ?? [])
+    exportRuntime.draw(ctx, options.clips, options.assets, startTime, options.width, options.height, options.tracks ?? [], undefined, { transitions: options.transitions, transparent: options.transparent })
     const mixedTracks = await exportRuntime.captureMixedAudio()
     audioMix = mixedTracks.length > 0
       ? { tracks: mixedTracks, cleanup: () => undefined }
       : await createMixedAudioTracks(exportRuntime.getMediaElements())
-    exportRuntime.sync(options.clips, options.assets, startTime, true, options.volume, options.muted, 1, options.tracks ?? [])
+    exportRuntime.sync(options.clips, options.assets, startTime, true, options.volume, options.muted, 1, options.tracks ?? [], options.transitions ?? [])
 
     canvasStream = canvas.captureStream(Math.max(1, Math.round(frameRate)))
     const mixed = new MediaStream([...canvasStream.getVideoTracks(), ...audioMix.tracks])
@@ -211,6 +214,7 @@ async function exportTimelineMediaRecorder(
           options.muted,
           1,
           options.tracks ?? [],
+          options.transitions ?? [],
         )
         exportRuntime.draw(
           ctx,
@@ -220,6 +224,8 @@ async function exportTimelineMediaRecorder(
           options.width,
           options.height,
           options.tracks ?? [],
+          undefined,
+          { transitions: options.transitions, transparent: options.transparent },
         )
         options.onProgress((playhead - startTime) / duration)
         if (playhead < startTime + duration) {
@@ -231,7 +237,7 @@ async function exportTimelineMediaRecorder(
       requestAnimationFrame(tick)
     })
 
-    exportRuntime.sync(options.clips, options.assets, startTime + duration, false, options.volume, options.muted, 1, options.tracks ?? [])
+    exportRuntime.sync(options.clips, options.assets, startTime + duration, false, options.volume, options.muted, 1, options.tracks ?? [], options.transitions ?? [])
     recorder.stop()
     const recorded = await finished
     const blob = mimeType.includes('webm') ? await finalizeRecordedWebm(recorded, duration) : recorded
@@ -264,6 +270,8 @@ export async function exportTimeline(
         clips: options.clips,
         assets: options.assets,
         tracks: options.tracks ?? [],
+        transitions: options.transitions,
+        transparent: options.transparent,
         width: options.width,
         height: options.height,
         duration: Math.max(options.duration, 0.1),
@@ -284,6 +292,8 @@ export async function exportTimeline(
           clips: options.clips,
           assets: options.assets,
           tracks: options.tracks ?? [],
+          transitions: options.transitions,
+          transparent: options.transparent,
           width: options.width,
           height: options.height,
           duration: Math.max(options.duration, 0.1),

@@ -18,6 +18,7 @@ export interface ExportSettings {
   quality: ExportQuality
   fileName: string
   container: ExportContainerSetting
+  transparent: boolean
 }
 
 export const QUALITY_BITRATES: Record<ExportQuality, number> = {
@@ -39,6 +40,7 @@ export function defaultExportSettings(projectName: string): ExportSettings {
     quality: 'standard',
     fileName: defaultExportFileName(projectName),
     container: 'webm',
+    transparent: false,
   }
 }
 
@@ -94,6 +96,7 @@ export function loadExportSettings(projectName: string): ExportSettings {
       container: EXPORT_CONTAINERS.includes(parsed.container as ExportContainerSetting)
         ? parsed.container as ExportContainerSetting
         : fallback.container,
+      transparent: parsed.transparent === true,
     }
   } catch {
     return fallback

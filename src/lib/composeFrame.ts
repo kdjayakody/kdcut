@@ -1,10 +1,18 @@
 import { drawDemoFrame } from './demo'
 import { effectiveOpacity } from './fade'
+import { resolvedClip } from './keyframes'
 import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from './transform'
-import type { MediaAsset, TimelineClip, Track } from '../types'
+import { activeTransitionAt } from './transitions'
+import { applyDenoiseToCanvas, clipDenoise, denoiseActive } from './videoDenoise'
+import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
 export type DrawContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type FrameSource = CanvasImageSource & { displayWidth?: number; displayHeight?: number; videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number; width?: number; height?: number }
+
+export interface ComposeOptions {
+  transitions?: TimelineTransition[]
+  transparent?: boolean
+}
 
 function sourceSize(source: FrameSource): { width: number; height: number } {
   const width = source.displayWidth ?? source.videoWidth ?? source.naturalWidth ?? source.width ?? 0
@@ -39,6 +47,48 @@ function drawTransformed(
   ctx.restore()
 }
 
+function clipVisible(clip: TimelineClip, playhead: number, transitions: TimelineTransition[] | undefined, clips: TimelineClip[]): boolean {
+  if (playhead >= clip.start && playhead < clip.start + clip.duration) return true
+  const hit = activeTransitionAt(transitions, clips, playhead, clip.trackId)
+  return Boolean(hit && (hit.left.id === clip.id || hit.right.id === clip.id))
+}
+
+function drawClipContent(
+  ctx: DrawContext,
+  clip: TimelineClip,
+  assets: Map<string, MediaAsset>,
+  playhead: number,
+  width: number,
+  height: number,
+  frames: Map<string, FrameSource>,
+  images: Map<string, FrameSource>,
+): void {
+  if (clip.kind === 'generated') {
+    drawDemoFrame(ctx, sourceTimeForClip(clip, Math.min(Math.max(playhead, clip.start), clip.start + clip.duration - 1e-4)), width, height)
+    return
+  }
+  const asset = clip.assetId ? assets.get(clip.assetId) : undefined
+  if (!asset) return
+  if (clip.kind === 'video') {
+    const frame = frames.get(clip.id)
+    if (frame) drawTransformed(ctx, frame, clip, width, height)
+    else {
+      ctx.fillStyle = '#111827'
+      ctx.fillRect(0, 0, width, height)
+    }
+  }
+  if (clip.kind === 'image') {
+    const image = images.get(asset.id)
+    if (image) drawTransformed(ctx, image, clip, width, height)
+  }
+}
+
+function applyClipDenoise(ctx: DrawContext, clip: TimelineClip, width: number, height: number): void {
+  const settings = clipDenoise(clip)
+  if (!denoiseActive(settings)) return
+  applyDenoiseToCanvas(ctx, width, height, settings)
+}
+
 export function composeTimelineFrame(
   ctx: DrawContext,
   clips: TimelineClip[],
@@ -49,9 +99,14 @@ export function composeTimelineFrame(
   tracks: Track[],
   frames: Map<string, FrameSource>,
   images: Map<string, FrameSource>,
+  options: ComposeOptions = {},
 ): void {
-  ctx.fillStyle = '#05060a'
-  ctx.fillRect(0, 0, width, height)
+  if (options.transparent) {
+    ctx.clearRect(0, 0, width, height)
+  } else {
+    ctx.fillStyle = '#05060a'
+    ctx.fillRect(0, 0, width, height)
+  }
 
   const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
   const hidden = new Set(tracks.filter((track) => track.hidden).map((track) => track.id))
@@ -60,43 +115,75 @@ export function composeTimelineFrame(
     .filter((clip) => (clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated') && !hidden.has(clip.trackId))
     .sort((a, b) => (order.get(a.trackId) ?? 0) - (order.get(b.trackId) ?? 0) || a.start - b.start)
 
-  for (const clip of visualClips) {
-    if (playhead < clip.start || playhead >= clip.start + clip.duration) continue
+  const drawn = new Set<string>()
+  for (const raw of visualClips) {
+    if (drawn.has(raw.id)) continue
+    const hit = activeTransitionAt(options.transitions, clips, playhead, raw.trackId)
+    if (hit && (hit.left.id === raw.id || hit.right.id === raw.id)) {
+      const left = resolvedClip(hit.left, Math.min(playhead, hit.left.start + hit.left.duration - 1e-4))
+      const right = resolvedClip(hit.right, Math.max(playhead, hit.right.start))
+      const t = hit.progress
+      ctx.save()
+      if (hit.transition.type === 'dip') {
+        if (t < 0.5) {
+          ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4)) * (1 - t * 2)
+          drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+          applyClipDenoise(ctx, left, width, height)
+        } else {
+          ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start)) * ((t - 0.5) * 2)
+          drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+          applyClipDenoise(ctx, right, width, height)
+        }
+      } else if (hit.transition.type === 'wipe') {
+        ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4))
+        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, 0, width * t, height)
+        ctx.clip()
+        ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start))
+        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+        ctx.restore()
+        applyClipDenoise(ctx, t > 0.5 ? right : left, width, height)
+      } else if (hit.transition.type === 'slide') {
+        ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4))
+        ctx.save()
+        ctx.translate(-width * t, 0)
+        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+        ctx.restore()
+        ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start))
+        ctx.save()
+        ctx.translate(width * (1 - t), 0)
+        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+        ctx.restore()
+        applyClipDenoise(ctx, t > 0.5 ? right : left, width, height)
+      } else {
+        ctx.globalAlpha = effectiveOpacity(left, Math.min(playhead, left.start + left.duration - 1e-4)) * (1 - t)
+        drawClipContent(ctx, left, assetMap, playhead, width, height, frames, images)
+        ctx.globalAlpha = effectiveOpacity(right, Math.max(playhead, right.start)) * t
+        drawClipContent(ctx, right, assetMap, playhead, width, height, frames, images)
+        applyClipDenoise(ctx, t > 0.5 ? right : left, width, height)
+      }
+      ctx.restore()
+      drawn.add(hit.left.id)
+      drawn.add(hit.right.id)
+      continue
+    }
+
+    if (!clipVisible(raw, playhead, options.transitions, clips)) continue
+    const clip = resolvedClip(raw, playhead)
     ctx.save()
     ctx.globalAlpha = effectiveOpacity(clip, playhead)
-
-    if (clip.kind === 'generated') {
-      drawDemoFrame(ctx, sourceTimeForClip(clip, playhead), width, height)
-      ctx.restore()
-      continue
-    }
-
-    const asset = clip.assetId ? assetMap.get(clip.assetId) : undefined
-    if (!asset) {
-      ctx.restore()
-      continue
-    }
-
-    if (clip.kind === 'video') {
-      const frame = frames.get(clip.id)
-      if (frame) drawTransformed(ctx, frame, clip, width, height)
-      else {
-        ctx.fillStyle = '#111827'
-        ctx.fillRect(0, 0, width, height)
-      }
-    }
-
-    if (clip.kind === 'image') {
-      const image = images.get(asset.id)
-      if (image) drawTransformed(ctx, image, clip, width, height)
-    }
-
+    drawClipContent(ctx, clip, assetMap, playhead, width, height, frames, images)
+    applyClipDenoise(ctx, clip, width, height)
     ctx.restore()
+    drawn.add(raw.id)
   }
 
   const textClips = clips.filter((clip) => clip.kind === 'text' && !hidden.has(clip.trackId))
-  for (const clip of textClips) {
-    if (playhead < clip.start || playhead >= clip.start + clip.duration) continue
+  for (const raw of textClips) {
+    if (playhead < raw.start || playhead >= raw.start + raw.duration) continue
+    const clip = resolvedClip(raw, playhead)
     const text = clip.text ?? 'Text'
     const fontSize = clip.fontSize ?? 48
     const x = (clip.x ?? 0.5) * width

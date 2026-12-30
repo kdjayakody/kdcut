@@ -6,6 +6,10 @@ import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
 
 import { EFFECT_PRESETS, clampEq, DEFAULT_COMPRESSOR } from '../lib/audioEffects'
+import { KEYFRAME_EASINGS, KEYFRAME_PROPS, evaluateClipProp, setKeyframe, type KeyframeEasing } from '../lib/keyframes'
+import { TRANSITION_TYPES } from '../lib/transitions'
+import { VOICE_PRESET_SETTINGS, VOICE_PRESETS, clampVoice } from '../lib/audioDsp'
+import { measureClipLoudness } from '../lib/mixTimelineAudio'
 import { PROJECT_FRAME_RATES, type ClipKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { MediaInfo } from './MediaInfo'
@@ -89,6 +93,142 @@ function PercentField({ label, value, onChange }: PercentFieldProps) {
   )
 }
 
+function ClipTools({ clip }: { clip: NonNullable<ReturnType<typeof selectInspectorClip>> }) {
+  const playhead = useProjectStore((state) => state.playhead)
+  const assets = useProjectStore((state) => state.assets)
+  const tracks = useProjectStore((state) => state.tracks)
+  const transitions = useProjectStore((state) => state.transitions)
+  const updateClip = useProjectStore((state) => state.updateClip)
+  const setClipKeyframes = useProjectStore((state) => state.setClipKeyframes)
+  const addTransition = useProjectStore((state) => state.addTransition)
+  const updateTransition = useProjectStore((state) => state.updateTransition)
+  const deleteTransition = useProjectStore((state) => state.deleteTransition)
+  const setStatusMessage = useProjectStore((state) => state.setStatusMessage)
+  const transition = transitions.find((item) => item.leftClipId === clip.id)
+  const voice = clampVoice(clip.voice)
+  return (
+    <>
+      <section className="group">
+        <h3>Keyframes</h3>
+        {KEYFRAME_PROPS.filter((prop) => prop !== 'volume' || (clip.kind !== 'text' && clip.kind !== 'image')).map((prop) => (
+          <div key={prop} className="field-pair">
+            <button
+              type="button"
+              className="btn"
+              data-testid={`keyframe-${prop}`}
+              aria-label={`Add ${prop} keyframe`}
+              title={`Add ${prop} keyframe`}
+              onClick={() => {
+                const time = Math.max(0, Math.min(clip.duration, playhead - clip.start))
+                const value = evaluateClipProp(clip, prop, playhead)
+                setClipKeyframes(clip.id, setKeyframe(clip.keyframes, prop, time, value, 'linear', clip.duration))
+              }}
+            >
+              Add {prop}
+            </button>
+            <select
+              aria-label={`${prop} easing`}
+              value={clip.keyframes?.[prop]?.[0]?.easing ?? 'linear'}
+              onChange={(event) => {
+                const easing = event.target.value as KeyframeEasing
+                const frames = (clip.keyframes?.[prop] ?? []).map((frame) => ({ ...frame, easing }))
+                setClipKeyframes(clip.id, { ...clip.keyframes, [prop]: frames })
+              }}
+            >
+              {KEYFRAME_EASINGS.map((easing) => <option key={easing} value={easing}>{easing}</option>)}
+            </select>
+          </div>
+        ))}
+      </section>
+      {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
+        <section className="group">
+          <h3>Video denoise</h3>
+          <label className="field" htmlFor="denoise-luma">
+            Luma
+            <input id="denoise-luma" name="denoise-luma" data-testid="denoise-luma" type="range" min={0} max={1} step={0.01} value={clip.denoiseLuma ?? 0} onChange={(event) => updateClip(clip.id, { denoiseLuma: Number(event.target.value) })} />
+          </label>
+          <label className="field" htmlFor="denoise-chroma">
+            Chroma
+            <input id="denoise-chroma" name="denoise-chroma" data-testid="denoise-chroma" type="range" min={0} max={1} step={0.01} value={clip.denoiseChroma ?? 0} onChange={(event) => updateClip(clip.id, { denoiseChroma: Number(event.target.value) })} />
+          </label>
+        </section>
+      ) : null}
+      {clip.kind === 'video' || clip.kind === 'audio' ? (
+        <section className="group">
+          <h3>Voice and cleanup</h3>
+          <label className="field" htmlFor="voice-preset">
+            Voice preset
+            <select
+              id="voice-preset"
+              name="voice-preset"
+              data-testid="voice-preset"
+              value={voice.preset ?? ''}
+              onChange={(event) => {
+                const preset = event.target.value as typeof VOICE_PRESETS[number] | ''
+                updateClip(clip.id, { voice: preset ? { ...VOICE_PRESET_SETTINGS[preset] } : { ...voice, enabled: false } })
+              }}
+            >
+              <option value="">None</option>
+              {VOICE_PRESETS.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+            </select>
+          </label>
+          <label className="field" htmlFor="voice-pitch">
+            Pitch (semitones)
+            <input id="voice-pitch" name="voice-pitch" data-testid="voice-pitch" type="range" min={-12} max={12} step={1} value={voice.pitch} onChange={(event) => updateClip(clip.id, { voice: { ...voice, enabled: true, pitch: Number(event.target.value) } })} />
+          </label>
+          <label className="field" htmlFor="audio-denoise">
+            Audio noise reduction
+            <input id="audio-denoise" name="audio-denoise" data-testid="audio-denoise" type="range" min={0} max={1} step={0.01} value={clip.audioDenoise ?? 0} onChange={(event) => updateClip(clip.id, { audioDenoise: Number(event.target.value) })} />
+          </label>
+          <button
+            type="button"
+            className="btn"
+            data-testid="normalize-clip"
+            onClick={() => {
+              void measureClipLoudness(clip, assets, tracks).then((result) => {
+                updateClip(clip.id, { normalizeGain: result.gain })
+                setStatusMessage(`Measured ${result.measured.toFixed(1)} LUFS, target ${result.target} LUFS`)
+              })
+            }}
+          >
+            Normalize to −14 LUFS
+          </button>
+        </section>
+      ) : null}
+      <section className="group">
+        <h3>Transition</h3>
+        <label className="field" htmlFor="transition-type">
+          Type
+          <select
+            id="transition-type"
+            name="transition-type"
+            data-testid="transition-type"
+            value={transition?.type ?? ''}
+            onChange={(event) => {
+              const type = event.target.value as typeof TRANSITION_TYPES[number] | ''
+              if (!type) {
+                if (transition) deleteTransition(transition.id)
+                return
+              }
+              if (transition) updateTransition(transition.id, { type })
+              else addTransition(clip.id, type)
+            }}
+          >
+            <option value="">None</option>
+            {TRANSITION_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </label>
+        {transition ? (
+          <label className="field" htmlFor="transition-duration">
+            Duration (seconds)
+            <input id="transition-duration" name="transition-duration" data-testid="transition-duration" type="number" min={0.05} max={4} step={0.05} value={transition.duration} onChange={(event) => updateTransition(transition.id, { duration: Number(event.target.value) })} />
+          </label>
+        ) : null}
+      </section>
+    </>
+  )
+}
+
 function ProjectSummary() {
   const width = useProjectStore((state) => state.width)
   const height = useProjectStore((state) => state.height)
@@ -121,6 +261,22 @@ function TrackEffects() {
   return (
     <section className="group">
       <h3>{track.name} effects</h3>
+      <label className="field" htmlFor="track-gain">
+        Track gain
+        <input id="track-gain" name="track-gain" data-testid="track-gain" type="range" min={0} max={2} step={0.01} value={track.gain ?? 1} onChange={(event) => setTrackEffects(track.id, { gain: Number(event.target.value) })} />
+      </label>
+      <label className="field" htmlFor="track-pan">
+        Track pan
+        <input id="track-pan" name="track-pan" data-testid="track-pan" type="range" min={-1} max={1} step={0.01} value={track.pan ?? 0} onChange={(event) => setTrackEffects(track.id, { pan: Number(event.target.value) })} />
+      </label>
+      <label className="field" htmlFor="track-role">
+        Track role
+        <select id="track-role" name="track-role" data-testid="track-role" value={track.role ?? ''} onChange={(event) => setTrackEffects(track.id, { role: event.target.value === 'voice' || event.target.value === 'music' ? event.target.value : undefined, duck: event.target.value === 'music' })}>
+          <option value="">None</option>
+          <option value="voice">Voice</option>
+          <option value="music">Music</option>
+        </select>
+      </label>
       <label className="field" htmlFor="track-eq-preset">
         Track preset
         <select
@@ -598,6 +754,7 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                 </div>
               </section>
             ) : null}
+            <ClipTools clip={clip} />
             <section className="group">
               <div className="field">
                 Timeline color

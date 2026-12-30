@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { mediaRuntime } from '../engine/runtime'
 import { previewScheduler } from '../lib/decodeScheduler'
 import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
@@ -6,6 +6,8 @@ import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
 import { AudioMeter } from './AudioMeter'
+import { ColorScopes } from './ColorScopes'
+import { VoiceoverRecorder } from './VoiceoverRecorder'
 import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
 import { Range } from './Range'
@@ -74,6 +76,8 @@ export function Preview() {
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
   const duration = useProjectStore((state) => state.duration)
+  const transitions = useProjectStore((state) => state.transitions)
+  const [showScopes, setShowScopes] = useState(false)
   const frameRate = useProjectStore((state) => state.frameRate)
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
@@ -93,13 +97,13 @@ export function Preview() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks)
-    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks)
+    mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks, transitions)
+    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks, undefined, { transitions })
     previewScheduler.cancelStale()
     void previewScheduler.prepareTimeline(clips, assets, playhead).then((frames) => {
       const latest = useProjectStore.getState()
       if (latest.playing) return
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames)
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames, { transitions: latest.transitions })
     }).catch(() => undefined)
     previewScheduler.prefetch(clips, assets, playhead, frameRate)
 
@@ -113,6 +117,8 @@ export function Preview() {
         latest.width,
         latest.height,
         latest.tracks,
+        undefined,
+        { transitions: latest.transitions },
       )
       void previewScheduler.prepareTimeline(latest.clips, latest.assets, latest.playhead).then((frames) => {
         if (useProjectStore.getState().playing) return
@@ -125,6 +131,7 @@ export function Preview() {
           latest.height,
           latest.tracks,
           frames,
+          { transitions: latest.transitions },
         )
       }).catch(() => undefined)
     }
@@ -149,7 +156,7 @@ export function Preview() {
         image.removeEventListener('load', redraw)
       }
     }
-  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate])
+  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate, transitions])
 
   useEffect(() => {
     if (!playing) return
@@ -195,8 +202,9 @@ export function Preview() {
         latest.muted,
         latest.playbackRate,
         latest.tracks,
+        latest.transitions,
       )
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks)
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, undefined, { transitions: latest.transitions })
       previewScheduler.prefetch(latest.clips, latest.assets, latest.playhead, latest.frameRate)
       if (latest.playing) {
         frame = requestAnimationFrame(tick)
@@ -225,6 +233,13 @@ export function Preview() {
         </div>
         {clips.length === 0 ? <EmptyState /> : null}
       </div>
+      <div className="preview-tools">
+        <button type="button" className="btn btn-quiet" data-testid="toggle-scopes" aria-pressed={showScopes} onClick={() => setShowScopes((value) => !value)}>
+          Scopes
+        </button>
+        <VoiceoverRecorder />
+      </div>
+      {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
       <div className="transport">
         <Range
           id="scrub-playhead"

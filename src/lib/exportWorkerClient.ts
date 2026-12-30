@@ -46,6 +46,8 @@ export async function runExportInWorker(
           clips: options.clips,
           assets: options.assets,
           tracks: options.tracks,
+          transitions: options.transitions,
+          transparent: options.transparent,
           width: options.width,
           height: options.height,
           duration: options.duration,

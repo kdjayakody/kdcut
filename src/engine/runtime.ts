@@ -1,14 +1,14 @@
-import { clipIsAudible, connectChannelMode, createLimiter, type ChannelMode } from '../lib/audioMix'
+import { connectChannelMode, createLimiter, type ChannelMode } from '../lib/audioMix'
 import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR, effectKey } from '../lib/audioEffects'
 import { emptyMeter, meterFromChannels, type MeterReading } from '../lib/meters'
-import { drawDemoFrame } from '../lib/demo'
-import { effectiveOpacity } from '../lib/fade'
+import { composeTimelineFrame, type ComposeOptions, type FrameSource } from '../lib/composeFrame'
 import { loadMediaBlob } from '../lib/idb'
 import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../lib/reverseAudio'
 import { clipPreservePitch, clipSpeed } from '../lib/clipSpeed'
 import { timeStretchBuffer } from '../lib/timeStretch'
-import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from '../lib/transform'
-import type { MediaAsset, TimelineClip, Track } from '../types'
+import { sourceTimeForClip } from '../lib/transform'
+import { clipMixGain } from '../lib/audioMixGraph'
+import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
 interface ClipAudioGraph {
   source: MediaElementAudioSourceNode
@@ -22,33 +22,6 @@ interface ReverseVoice {
   source: AudioBufferSourceNode
   startedAt: number
   offset: number
-}
-
-function drawTransformed(
-  ctx: CanvasRenderingContext2D,
-  source: CanvasImageSource,
-  srcW: number,
-  srcH: number,
-  clip: TimelineClip,
-  width: number,
-  height: number,
-): void {
-  const crop = clipCrop(clip)
-  const sx = crop.x * srcW
-  const sy = crop.y * srcH
-  const sw = crop.w * srcW
-  const sh = crop.h * srcH
-  const rect = fittedRect(sw, sh, width, height, clipFit(clip))
-  const scale = clipScale(clip)
-  const rotation = (clipRotation(clip) * Math.PI) / 180
-  const cx = (clip.x ?? 0.5) * width
-  const cy = (clip.y ?? 0.5) * height
-  ctx.save()
-  ctx.translate(cx, cy)
-  ctx.rotate(rotation)
-  ctx.scale(scale, scale)
-  ctx.drawImage(source, sx, sy, sw, sh, rect.x - width / 2, rect.y - height / 2, rect.w, rect.h)
-  ctx.restore()
 }
 
 function disposeMediaElement(el: HTMLMediaElement): void {
@@ -78,6 +51,8 @@ export class MediaRuntime {
   private stretchedReverse = new Map<string, AudioBuffer>()
   private decodeJobs = new Map<string, Promise<AudioBuffer | null>>()
   private reverseVoices = new Map<string, ReverseVoice>()
+  private transitions: TimelineTransition[] = []
+  private composeOptions: ComposeOptions = {}
 
   private ensureClipMedia(clip: TimelineClip, asset: MediaAsset): void {
     if (asset.kind === 'video') {
@@ -169,12 +144,16 @@ export class MediaRuntime {
     const ctx = this.ensureAudio()
     if (!ctx || !this.master) return
     for (const track of tracks) {
-      const key = effectKey(track.eq, track.compressor)
+      const key = `${effectKey(track.eq, track.compressor)}:${track.gain ?? 1}:${track.pan ?? 0}`
       if (this.trackNodes.has(track.id) && this.trackEffectKeys.get(track.id) === key) continue
       const input = ctx.createGain()
+      input.gain.value = Number.isFinite(track.gain) ? Math.min(2, Math.max(0, track.gain ?? 1)) : 1
       const eqed = connectEq(ctx, input, clampEq(track.eq))
       const compressed = connectCompressor(ctx, eqed, track.compressor ?? DEFAULT_COMPRESSOR)
-      compressed.connect(this.master)
+      const panner = ctx.createStereoPanner()
+      panner.pan.value = Number.isFinite(track.pan) ? Math.min(1, Math.max(-1, track.pan ?? 0)) : 0
+      compressed.connect(panner)
+      panner.connect(this.master)
       this.trackNodes.set(track.id, input)
       this.trackEffectKeys.set(track.id, key)
     }
@@ -354,8 +333,10 @@ export class MediaRuntime {
     muted: boolean,
     playbackRate = 1,
     tracks: Track[] = [],
+    transitions: TimelineTransition[] = [],
   ): void {
     const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
+    this.transitions = transitions
     this.ensureTrackGraphs(tracks)
     this.pruneRemoved(clips, assets)
 
@@ -370,8 +351,7 @@ export class MediaRuntime {
 
       const localTime = sourceTimeForClip(clip, playhead)
       const active = playhead >= clip.start && playhead < clip.start + clip.duration
-      const audible = tracks.length === 0 || clipIsAudible(clip, tracks)
-      const volume = muted || !audible ? 0 : masterVolume * clip.volume
+      const volume = clipMixGain(clip, clips, playhead, tracks, transitions, masterVolume, muted)
 
       if (asset.kind === 'video') {
         const video = this.videos.get(clip.id)
@@ -461,6 +441,10 @@ export class MediaRuntime {
     }
   }
 
+  setComposeOptions(options: ComposeOptions): void {
+    this.composeOptions = options
+  }
+
   draw(
     ctx: CanvasRenderingContext2D,
     clips: TimelineClip[],
@@ -470,100 +454,44 @@ export class MediaRuntime {
     height: number,
     tracks: Track[] = [],
     decodedFrames?: Map<string, CanvasImageSource>,
+    options: ComposeOptions = {},
   ): void {
-    ctx.fillStyle = '#05060a'
-    ctx.fillRect(0, 0, width, height)
-
-    const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
-    const hidden = new Set(tracks.filter((track) => track.hidden).map((track) => track.id))
-    const order = new Map(tracks.map((track, index) => [track.id, index]))
-    const visualClips = clips
-      .filter((clip) => (clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated') && !hidden.has(clip.trackId))
-      .sort((a, b) => (order.get(a.trackId) ?? 0) - (order.get(b.trackId) ?? 0) || a.start - b.start)
-
-    for (const clip of visualClips) {
-      if (playhead < clip.start || playhead >= clip.start + clip.duration) continue
-      ctx.save()
-      ctx.globalAlpha = effectiveOpacity(clip, playhead)
-
-      if (clip.kind === 'generated') {
-        drawDemoFrame(ctx, sourceTimeForClip(clip, playhead), width, height)
-        ctx.restore()
+    const frames = new Map<string, FrameSource>()
+    const images = new Map<string, FrameSource>()
+    for (const clip of clips) {
+      if (clip.kind !== 'video') continue
+      const decoded = decodedFrames?.get(clip.id)
+      if (decoded) {
+        frames.set(clip.id, decoded as FrameSource)
         continue
       }
-
-      const asset = clip.assetId ? assetMap.get(clip.assetId) : undefined
-      if (!asset) {
-        ctx.restore()
-        continue
+      const video = this.videos.get(clip.id)
+      if (video && video.readyState >= 2 && video.videoWidth > 0 && !video.seeking) {
+        frames.set(clip.id, video)
+        this.rememberFrame(clip.id, video)
+      } else {
+        const cached = this.lastFrames.get(clip.id)
+        if (cached && cached.width > 0 && cached.height > 0) frames.set(clip.id, cached)
+        else if (video && video.readyState >= 2 && video.videoWidth > 0) frames.set(clip.id, video)
       }
-
-      if (clip.kind === 'video') {
-        const decoded = decodedFrames?.get(clip.id)
-        if (decoded) {
-          const source = decoded as CanvasImageSource & { displayWidth?: number; displayHeight?: number; videoWidth?: number; videoHeight?: number }
-          const srcW = source.displayWidth ?? source.videoWidth ?? 0
-          const srcH = source.displayHeight ?? source.videoHeight ?? 0
-          if (srcW > 0 && srcH > 0) {
-            drawTransformed(ctx, decoded, srcW, srcH, clip, width, height)
-            ctx.restore()
-            continue
-          }
-        }
-        const video = this.videos.get(clip.id)
-        if (video && video.readyState >= 2 && video.videoWidth > 0 && !video.seeking) {
-          drawTransformed(ctx, video, video.videoWidth, video.videoHeight, clip, width, height)
-          this.rememberFrame(clip.id, video)
-        } else {
-          const cached = this.lastFrames.get(clip.id)
-          if (cached && cached.width > 0 && cached.height > 0) {
-            drawTransformed(ctx, cached, cached.width, cached.height, clip, width, height)
-          } else if (video && video.readyState >= 2 && video.videoWidth > 0) {
-            drawTransformed(ctx, video, video.videoWidth, video.videoHeight, clip, width, height)
-          } else {
-            ctx.fillStyle = '#111827'
-            ctx.fillRect(0, 0, width, height)
-          }
-        }
-      }
-
-      if (clip.kind === 'image') {
-        const image = this.images.get(asset.id)
-        if (image && image.complete) {
-          drawTransformed(ctx, image, image.naturalWidth, image.naturalHeight, clip, width, height)
-        }
-      }
-
-      ctx.restore()
     }
-
-    const textClips = clips.filter((clip) => clip.kind === 'text' && !hidden.has(clip.trackId))
-    for (const clip of textClips) {
-      if (playhead < clip.start || playhead >= clip.start + clip.duration) continue
-      const text = clip.text ?? 'Text'
-      const fontSize = clip.fontSize ?? 48
-      const x = (clip.x ?? 0.5) * width
-      const y = (clip.y ?? 0.82) * height
-      const lines = text.split('\n')
-      const lineHeight = fontSize * 1.2
-      const startY = y - ((lines.length - 1) * lineHeight) / 2
-
-      ctx.save()
-      ctx.globalAlpha = effectiveOpacity(clip, playhead)
-      ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.lineWidth = Math.max(4, fontSize / 12)
-      ctx.strokeStyle = 'rgba(0,0,0,0.65)'
-      ctx.fillStyle = clip.color ?? '#ffffff'
-
-      for (let i = 0; i < lines.length; i += 1) {
-        const lineY = startY + i * lineHeight
-        ctx.strokeText(lines[i], x, lineY)
-        ctx.fillText(lines[i], x, lineY)
-      }
-      ctx.restore()
+    for (const asset of assets) {
+      if (asset.kind !== 'image') continue
+      const image = this.images.get(asset.id)
+      if (image && image.complete) images.set(asset.id, image)
     }
+    composeTimelineFrame(
+      ctx,
+      clips,
+      assets,
+      playhead,
+      width,
+      height,
+      tracks,
+      frames,
+      images,
+      { transitions: options.transitions ?? this.transitions, transparent: options.transparent ?? this.composeOptions.transparent },
+    )
   }
 
   async waitForFrame(

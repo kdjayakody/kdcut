@@ -182,6 +182,23 @@ export function ExportDialog({
               ))}
             </select>
           </label>
+          <label className="field" htmlFor="export-transparent">
+            <input
+              id="export-transparent"
+              name="export-transparent"
+              data-testid="export-transparent"
+              type="checkbox"
+              checked={settings.transparent}
+              disabled={settings.container !== 'webm'}
+              onChange={(event) => setSettings({ ...settings, transparent: event.target.checked })}
+            />
+            Transparent background
+          </label>
+          {settings.container !== 'webm' ? (
+            <p className="hint">Transparent export needs WebM. MP4 does not keep an alpha channel.</p>
+          ) : (
+            <p className="hint">WebM keeps transparency when the browser encoder supports VP9 alpha. PNG sequences also keep alpha.</p>
+          )}
           <label className="field" htmlFor="export-filename">
             File name
             <input
