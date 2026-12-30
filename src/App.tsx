@@ -7,6 +7,7 @@ import { Preview } from './components/Preview'
 import { Icon } from './components/Icon'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { StatusToast } from './components/StatusToast'
+import { UpdateNotice } from './components/UpdateNotice'
 import { Timeline, type TimelineHandle } from './components/Timeline'
 import { useLayoutMode } from './lib/useLayoutMode'
 import { useProjectStore } from './store/projectStore'
@@ -289,6 +290,7 @@ export default function App() {
         </>
       ) : null}
       <StatusToast />
+      <UpdateNotice />
       <ShortcutsModal open={showShortcuts} onClose={() => setShowShortcuts(false)} />
     </div>
   )

@@ -1146,6 +1146,38 @@ input[type="range"]::-moz-range-thumb {
   font-variant-numeric: tabular-nums;
 }
 
+.update-notice {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 46;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+
+.update-notice p {
+  flex: 1 1 160px;
+}
+
+.update-notice-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.app-shell[data-layout="phone"] .update-notice {
+  right: 10px;
+  bottom: calc(var(--dock) + 10px + env(safe-area-inset-bottom));
+}
+
 .spinner {
   flex: none;
   width: 14px;
