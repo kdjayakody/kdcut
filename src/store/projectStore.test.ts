@@ -169,8 +169,11 @@ describe('projectStore', () => {
     expect(updated.start).toBe(0)
     expect(updated.trimOut).toBe(5)
     expect(updated.duration).toBeCloseTo(updated.trimOut - updated.trimIn, 5)
-    expect(updated.volume).toBe(1)
+    expect(updated.volume).toBe(2)
     expect(updated.opacity).toBe(0)
+
+    useProjectStore.getState().updateClip('clip_1', { volume: 9 })
+    expect(useProjectStore.getState().clips[0].volume).toBe(4)
 
     useProjectStore.getState().updateClip('clip_1', {
       start: Number.NaN,

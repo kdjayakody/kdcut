@@ -17,6 +17,7 @@ export function Header({ phone }: { phone: boolean }) {
   const playhead = useProjectStore((state) => state.playhead)
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
+  const tracks = useProjectStore((state) => state.tracks)
   const duration = useProjectStore((state) => state.duration)
   const exportProgress = useProjectStore((state) => state.exportProgress)
   const busyLabel = useProjectStore((state) => state.busyLabel)
@@ -104,6 +105,7 @@ export function Header({ phone }: { phone: boolean }) {
         duration: duration(),
         volume,
         muted,
+        tracks,
         onProgress: setExportProgress,
       })
       downloadBlob(result.blob, result.filename)
@@ -135,6 +137,7 @@ export function Header({ phone }: { phone: boolean }) {
         height,
         volume,
         muted,
+        tracks,
         format,
       })
       downloadBlob(result.blob, result.filename)

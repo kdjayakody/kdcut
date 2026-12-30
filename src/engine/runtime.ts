@@ -1,6 +1,14 @@
+import { clipIsAudible, connectChannelMode, createLimiter, type ChannelMode } from '../lib/audioMix'
 import { drawDemoFrame } from '../lib/demo'
 import { effectiveOpacity } from '../lib/fade'
-import type { MediaAsset, TimelineClip } from '../types'
+import type { MediaAsset, TimelineClip, Track } from '../types'
+
+interface ClipAudioGraph {
+  source: MediaElementAudioSourceNode
+  gain: GainNode
+  mode: ChannelMode
+  mapped: AudioNode
+}
 
 function containRect(
   srcW: number,
@@ -27,6 +35,11 @@ export class MediaRuntime {
   private videos = new Map<string, HTMLVideoElement>()
   private audios = new Map<string, HTMLAudioElement>()
   private images = new Map<string, HTMLImageElement>()
+  private audioCtx: AudioContext | null = null
+  private graphs = new Map<string, ClipAudioGraph>()
+  private master: GainNode | null = null
+  private limiter: DynamicsCompressorNode | null = null
+  private streamDest: MediaStreamAudioDestinationNode | null = null
 
   private ensureClipMedia(clip: TimelineClip, asset: MediaAsset): void {
     if (asset.kind === 'video') {
@@ -90,6 +103,54 @@ export class MediaRuntime {
     }
   }
 
+  private ensureAudio(): AudioContext | null {
+    if (typeof AudioContext === 'undefined') return null
+    if (!this.audioCtx) {
+      this.audioCtx = new AudioContext()
+      this.master = this.audioCtx.createGain()
+      this.limiter = createLimiter(this.audioCtx)
+      this.master.connect(this.limiter)
+      this.limiter.connect(this.audioCtx.destination)
+    }
+    if (this.audioCtx.state === 'suspended') void this.audioCtx.resume().catch(() => undefined)
+    return this.audioCtx
+  }
+
+  private graphFor(clip: TimelineClip, element: HTMLMediaElement): ClipAudioGraph | null {
+    const ctx = this.ensureAudio()
+    if (!ctx || !this.master) return null
+    const mode = clip.channels ?? 'stereo'
+    const existing = this.graphs.get(clip.id)
+    if (existing && existing.mode === mode) return existing
+    if (existing) {
+      try { existing.mapped.disconnect() } catch { /* already disconnected */ }
+      try { existing.gain.disconnect() } catch { /* already disconnected */ }
+    }
+    try {
+      const source = existing?.source ?? ctx.createMediaElementSource(element)
+      const mapped = connectChannelMode(ctx, source, mode)
+      const gain = ctx.createGain()
+      mapped.connect(gain)
+      gain.connect(this.master)
+      const graph = { source, gain, mode, mapped }
+      this.graphs.set(clip.id, graph)
+      element.volume = 1
+      return graph
+    } catch {
+      return existing ?? null
+    }
+  }
+
+  async captureMixedAudio(): Promise<MediaStreamTrack[]> {
+    const ctx = this.ensureAudio()
+    if (!ctx || !this.limiter) return []
+    if (!this.streamDest) {
+      this.streamDest = ctx.createMediaStreamDestination()
+      this.limiter.connect(this.streamDest)
+    }
+    return this.streamDest.stream.getAudioTracks()
+  }
+
   sync(
     clips: TimelineClip[],
     assets: MediaAsset[],
@@ -98,6 +159,7 @@ export class MediaRuntime {
     masterVolume: number,
     muted: boolean,
     playbackRate = 1,
+    tracks: Track[] = [],
   ): void {
     const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
     this.pruneRemoved(clips, assets)
@@ -113,12 +175,15 @@ export class MediaRuntime {
 
       const localTime = clip.trimIn + (playhead - clip.start)
       const active = playhead >= clip.start && playhead < clip.start + clip.duration
-      const volume = muted ? 0 : masterVolume * clip.volume
+      const audible = tracks.length === 0 || clipIsAudible(clip, tracks)
+      const volume = muted || !audible ? 0 : masterVolume * clip.volume
 
       if (asset.kind === 'video') {
         const video = this.videos.get(clip.id)
         if (!video) continue
-        video.volume = Math.max(0, Math.min(1, volume))
+        const graph = this.graphFor(clip, video)
+        if (graph) graph.gain.gain.value = Math.max(0, volume)
+        else video.volume = Math.max(0, Math.min(1, volume))
         if (active) {
           activeMedia.add(`v:${clip.id}`)
           const reverse = playing && playbackRate < 0
@@ -146,7 +211,9 @@ export class MediaRuntime {
       if (asset.kind === 'audio') {
         const audio = this.audios.get(clip.id)
         if (!audio) continue
-        audio.volume = Math.max(0, Math.min(1, volume))
+        const graph = this.graphFor(clip, audio)
+        if (graph) graph.gain.gain.value = Math.max(0, volume)
+        else audio.volume = Math.max(0, Math.min(1, volume))
         if (active) {
           activeMedia.add(`a:${clip.id}`)
           const reverse = playing && playbackRate < 0
@@ -351,6 +418,14 @@ export class MediaRuntime {
     this.videos.clear()
     this.audios.clear()
     this.images.clear()
+    this.graphs.clear()
+    this.streamDest = null
+    this.master = null
+    this.limiter = null
+    if (this.audioCtx) {
+      void this.audioCtx.close().catch(() => undefined)
+      this.audioCtx = null
+    }
   }
 }
 

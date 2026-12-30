@@ -64,6 +64,8 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
     for (const clip of parsed.clips) {
       const start = typeof clip.start === 'string' ? Number(clip.start) : clip.start
       clip.start = Number.isFinite(start) && start >= 0 ? start : 0
+      const volume = typeof clip.volume === 'string' ? Number(clip.volume) : clip.volume
+      clip.volume = Number.isFinite(volume) ? Math.min(4, Math.max(0, volume)) : 1
       if (supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)) {
         const rawIn = typeof clip.fadeIn === 'string' ? Number(clip.fadeIn) : clip.fadeIn
         const rawOut = typeof clip.fadeOut === 'string' ? Number(clip.fadeOut) : clip.fadeOut

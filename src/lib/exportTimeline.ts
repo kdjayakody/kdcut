@@ -14,6 +14,7 @@ export interface ExportFrameOptions {
   height: number
   volume: number
   muted: boolean
+  tracks?: import('../types').Track[]
   format: FrameFormat
   runtime?: Pick<MediaRuntime, 'sync' | 'waitForFrame' | 'draw'>
 }
@@ -26,6 +27,7 @@ export interface ExportOptions {
   duration: number
   volume: number
   muted: boolean
+  tracks?: import('../types').Track[]
   onProgress: (progress: number) => void
 }
 
@@ -153,9 +155,12 @@ export async function exportTimeline(
   let recorder: MediaRecorder | null = null
 
   try {
-    exportRuntime.sync(options.clips, options.assets, 0, false, options.volume, options.muted)
-    audioMix = await createMixedAudioTracks(exportRuntime.getMediaElements())
-    exportRuntime.sync(options.clips, options.assets, 0, true, options.volume, options.muted)
+    exportRuntime.sync(options.clips, options.assets, 0, false, options.volume, options.muted, 1, options.tracks ?? [])
+    const mixedTracks = await exportRuntime.captureMixedAudio()
+    audioMix = mixedTracks.length > 0
+      ? { tracks: mixedTracks, cleanup: () => undefined }
+      : await createMixedAudioTracks(exportRuntime.getMediaElements())
+    exportRuntime.sync(options.clips, options.assets, 0, true, options.volume, options.muted, 1, options.tracks ?? [])
 
     canvasStream = canvas.captureStream(30)
     const mixed = new MediaStream([...canvasStream.getVideoTracks(), ...audioMix.tracks])
@@ -185,6 +190,8 @@ export async function exportTimeline(
           true,
           options.volume,
           options.muted,
+          1,
+          options.tracks ?? [],
         )
         exportRuntime.draw(
           ctx,
@@ -204,7 +211,7 @@ export async function exportTimeline(
       requestAnimationFrame(tick)
     })
 
-    exportRuntime.sync(options.clips, options.assets, duration, false, options.volume, options.muted)
+    exportRuntime.sync(options.clips, options.assets, duration, false, options.volume, options.muted, 1, options.tracks ?? [])
     recorder.stop()
     const blob = await finished
     const filename = `kdcut-export.${extensionForMime(mimeType)}`
@@ -264,6 +271,8 @@ export async function exportCurrentFrame(
     false,
     options.volume,
     options.muted,
+    1,
+    options.tracks ?? [],
   )
   await runtime.waitForFrame(options.clips, options.assets, options.playhead)
   runtime.draw(

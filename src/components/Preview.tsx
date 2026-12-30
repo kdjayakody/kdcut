@@ -63,6 +63,7 @@ export function Preview() {
   const height = useProjectStore((state) => state.height)
   const clips = useProjectStore((state) => state.clips)
   const assets = useProjectStore((state) => state.assets)
+  const tracks = useProjectStore((state) => state.tracks)
   const playing = useProjectStore((state) => state.playing)
   const playbackRate = useProjectStore((state) => state.playbackRate)
   const loopPlayback = useProjectStore((state) => state.loopPlayback)
@@ -89,7 +90,7 @@ export function Preview() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    mediaRuntime.sync(clips, assets, playhead, false, volume, muted)
+    mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks)
     mediaRuntime.draw(ctx, clips, assets, playhead, width, height)
 
     const redraw = () => {
@@ -124,7 +125,7 @@ export function Preview() {
         image.removeEventListener('load', redraw)
       }
     }
-  }, [playing, clips, assets, playhead, volume, muted, width, height])
+  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks])
 
   useEffect(() => {
     if (!playing) return
@@ -169,6 +170,7 @@ export function Preview() {
         latest.volume,
         latest.muted,
         latest.playbackRate,
+        latest.tracks,
       )
       mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height)
       if (latest.playing) {
