@@ -46,3 +46,27 @@ if (!existsSync(resolve(root, 'src/engine/pkg/kdcut_core_bg.wasm'))) {
   console.error('wasm-pack finished without writing kdcut_core_bg.wasm')
   process.exit(1)
 }
+
+const simd = spawnSync(
+  'wasm-pack',
+  [
+    'build',
+    'crates/kdcut-core',
+    '--target',
+    'web',
+    '--release',
+    '--out-dir',
+    '../../src/engine/pkg-simd',
+    '--out-name',
+    'kdcut_core_simd',
+  ],
+  {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, RUSTFLAGS: `${process.env.RUSTFLAGS ?? ''} -C target-feature=+simd128`.trim() },
+  },
+)
+
+if (simd.status !== 0) {
+  process.exit(simd.status ?? 1)
+}

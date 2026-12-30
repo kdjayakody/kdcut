@@ -40,6 +40,8 @@ export interface ExportOptions {
   fileName?: string
   container?: ExportContainer
   signal?: AbortSignal
+  targetBytes?: number
+  exportTargetId?: string
   onProgress: (progress: number) => void
 }
 
@@ -160,6 +162,7 @@ async function exportTimelineMediaRecorder(
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas is not available')
 
+  if (options.signal?.aborted) throw new Error('Export cancelled')
   const startTime = Math.max(0, options.startTime ?? 0)
   const duration = Math.max(options.duration, 0.1)
   const frameRate = options.frameRate ?? 30
@@ -260,7 +263,7 @@ async function exportTimelineMediaRecorder(
   }
 }
 
-export async function exportTimeline(
+async function exportTimelineOnce(
   options: ExportOptions,
 ): Promise<{ blob: Blob; filename: string }> {
   const container = options.container ?? 'webm'
@@ -296,6 +299,7 @@ export async function exportTimeline(
         videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
         fileName: options.fileName,
         signal: options.signal,
+        exportTargetId: options.exportTargetId,
         onProgress: options.onProgress,
       })
     } catch (error) {
@@ -318,6 +322,7 @@ export async function exportTimeline(
           videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
           fileName: options.fileName,
           signal: options.signal,
+          exportTargetId: options.exportTargetId,
           onProgress: options.onProgress,
         })
       } catch (fallbackError) {
@@ -335,6 +340,26 @@ export async function exportTimeline(
     }
   }
   return recorded
+}
+
+export async function exportTimeline(
+  options: ExportOptions,
+): Promise<{ blob: Blob; filename: string }> {
+  if (!options.targetBytes) return exportTimelineOnce(options)
+  const container = options.container ?? 'webm'
+  if (!(await canUseWebCodecsExport(container))) {
+    throw new Error('Target file size needs WebCodecs bitrate control. Use a quality preset in this browser.')
+  }
+  const first = await exportTimelineOnce(options)
+  if (first.blob.size <= options.targetBytes) return first
+  if (options.signal?.aborted) throw new Error('Export cancelled')
+  const ratio = options.targetBytes / Math.max(1, first.blob.size)
+  const retryBitrate = Math.max(80_000, Math.floor((options.videoBitsPerSecond ?? 6_000_000) * ratio * 0.92))
+  const second = await exportTimelineOnce({ ...options, videoBitsPerSecond: retryBitrate })
+  if (second.blob.size > options.targetBytes) {
+    throw new Error('The export is still larger than the target size after a lower-bitrate retry.')
+  }
+  return second
 }
 
 function stripControlChars(value: string): string {

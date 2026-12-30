@@ -1,11 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { startServiceWorker } from './lib/pwaUpdate'
+import { ensureCrossOriginIsolation } from './lib/crossOriginIsolation'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useProjectStore } from './store/projectStore'
 
+void ensureCrossOriginIsolation()
 startServiceWorker()
 
 window.addEventListener('unhandledrejection', (event) => {

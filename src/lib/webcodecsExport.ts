@@ -25,6 +25,7 @@ export interface WebCodecsExportOptions {
   videoBitsPerSecond: number
   fileName?: string
   signal?: AbortSignal
+  exportTargetId?: string
   onProgress: (progress: number) => void
 }
 
@@ -191,7 +192,7 @@ export async function exportTimelineWebCodecs(
         options.tracks,
         frames,
         images,
-        { transitions: options.transitions, transparent: options.transparent, neighbors },
+        { transitions: options.transitions, transparent: options.transparent, neighbors, exportTargetId: options.exportTargetId },
       )
       const timestamp = Math.round((index / frameRate) * 1_000_000)
       const frame = new VideoFrame(canvas as CanvasImageSource, { timestamp, duration: Math.round(1_000_000 / frameRate) })

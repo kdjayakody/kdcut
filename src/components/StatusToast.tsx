@@ -39,6 +39,14 @@ export function StatusToast() {
             <span style={{ width: `${percent}%` }} />
           </div>
           <span className="toast-percent">{percent}%</span>
+          <button
+            type="button"
+            className="btn btn-quiet"
+            data-testid="export-cancel"
+            onClick={() => window.dispatchEvent(new Event('kdcut-cancel-export'))}
+          >
+            Cancel
+          </button>
         </>
       )}
     </div>

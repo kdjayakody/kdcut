@@ -29,6 +29,8 @@ cargo install wasm-pack --locked
 
 `npm test` still runs the TypeScript tests if Rust is not installed. `npm run build` needs `wasm-pack` in CI so GitHub Pages ships the `.wasm` file from the same origin.
 
+The production build also writes a SIMD WebAssembly core. Browsers without SIMD keep the baseline module. Cross-origin isolation for optional WASM threads is provided by `public/coi-serviceworker.js`, which adds COOP and COEP headers on GitHub Pages and offline. If isolation is unavailable, KDCut stays on the single-threaded core.
+
 4. Open the Vite URL in your browser. Click **Load Sample Project** to confirm playback, split, text overlays, and export.
 
 ## Find something to work on

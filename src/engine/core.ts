@@ -1,4 +1,6 @@
 import { applyFallbackCommand, queryFallback } from './fallback'
+import { applyChangeSet, FallbackEngineSession, type TimelineChangeSet } from './session'
+import { detectWasmSimd } from '../lib/simdAudio'
 import {
   ENGINE_PROTOCOL_VERSION,
   type EngineCommand,
@@ -14,11 +16,21 @@ interface WasmCore {
   apply_command: (stateJson: string, commandJson: string) => string
   query: (stateJson: string, queryJson: string) => string
   parse_snapshot: (json: string) => string
+  WasmEngineSession?: new (stateJson: string) => {
+    apply: (commandJson: string) => string
+    apply_batch: (commandsJson: string) => string
+    snapshot: () => string
+    query: (queryJson: string) => string
+    revision: () => number
+  }
 }
 
 let wasm: WasmCore | null = null
 let loadPromise: Promise<boolean> | null = null
 let wasmTrusted = false
+let fallbackSession: FallbackEngineSession | null = null
+let wasmSession: InstanceType<NonNullable<WasmCore['WasmEngineSession']>> | null = null
+let sessionSnapshot: TimelineState | null = null
 
 function parseResult(raw: string): EngineResult {
   return JSON.parse(raw) as EngineResult
@@ -193,8 +205,11 @@ export async function loadEngineCore(): Promise<boolean> {
   if (loadPromise) return loadPromise
   loadPromise = (async () => {
     try {
-      const modules = import.meta.glob('./pkg/kdcut_core.js')
-      const loader = modules['./pkg/kdcut_core.js']
+      const simdModules = import.meta.glob('./pkg-simd/kdcut_core_simd.js')
+      const baselineModules = import.meta.glob('./pkg/kdcut_core.js')
+      const simdLoader = simdModules['./pkg-simd/kdcut_core_simd.js']
+      const baselineLoader = baselineModules['./pkg/kdcut_core.js']
+      const loader = detectWasmSimd() && typeof simdLoader === 'function' ? simdLoader : baselineLoader
       if (!loader) return false
       const core = (await loader()) as WasmCore
       await core.default()
@@ -215,16 +230,61 @@ export async function loadEngineCore(): Promise<boolean> {
   return loadPromise
 }
 
-export function applyEngineCommand(state: TimelineState, command: EngineCommand): EngineResult {
-  if (wasmTrusted && wasm) {
-    try {
-      const result = parseResult(wasm.apply_command(JSON.stringify(state), JSON.stringify(command)))
-      if (typeof result.ok === 'boolean') return result
-    } catch {
-      wasmTrusted = false
+function sameTimeline(left: TimelineState, right: TimelineState): boolean {
+  return timelinesMatch(left, right)
+}
+
+function ensureSessions(state: TimelineState): void {
+  if (!sessionSnapshot || !sameTimeline(sessionSnapshot, state)) {
+    fallbackSession = new FallbackEngineSession(state)
+    sessionSnapshot = state
+    if (wasmTrusted && wasm?.WasmEngineSession) {
+      try {
+        wasmSession = new wasm.WasmEngineSession(JSON.stringify(state))
+      } catch {
+        wasmSession = null
+      }
     }
   }
-  return applyFallbackCommand(state, command)
+}
+
+export function applyEngineCommand(state: TimelineState, command: EngineCommand): EngineResult {
+  const fallback = applyFallbackCommand(state, command)
+  ensureSessions(state)
+  if (wasmTrusted && wasmSession) {
+    try {
+      const raw = JSON.parse(wasmSession.apply(JSON.stringify(command))) as {
+        ok: boolean
+        error?: string
+        changes?: TimelineChangeSet
+      }
+      if (raw.ok && raw.changes && fallback.ok) {
+        const next = applyChangeSet(state, raw.changes)
+        if (timelinesMatch(next, fallback.timeline)) {
+          sessionSnapshot = next
+          fallbackSession = new FallbackEngineSession(next)
+          return { ...fallback, timeline: next }
+        }
+      }
+    } catch {
+      wasmTrusted = false
+      wasmSession = null
+    }
+  } else if (fallback.ok) {
+    const sessionResult = fallbackSession?.apply(command)
+    if (sessionResult?.ok && sessionResult.changes) {
+      const next = applyChangeSet(state, sessionResult.changes)
+      if (timelinesMatch(next, fallback.timeline)) {
+        sessionSnapshot = next
+        return { ...fallback, timeline: next }
+      }
+    }
+  }
+  if (fallback.ok) {
+    sessionSnapshot = fallback.timeline
+    fallbackSession = new FallbackEngineSession(fallback.timeline)
+  }
+  return fallback
 }
 
 export function queryEngine(state: TimelineState, query: EngineQuery) {
@@ -244,4 +304,7 @@ export function resetEngineCoreForTests() {
   wasm = null
   wasmTrusted = false
   loadPromise = null
+  fallbackSession = null
+  wasmSession = null
+  sessionSnapshot = null
 }

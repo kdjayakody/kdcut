@@ -5,6 +5,9 @@ import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForCl
 import { activeTransitionAt } from './transitions'
 import { applyDenoiseToCanvas, clipDenoise, denoiseActive } from './videoDenoise'
 import { prepareClipFrame, stabilizeDrawOffset, type NeighborFrames } from './clipVisualFx'
+import { applyDeinterlaceToCanvas, clipDeinterlace } from './deinterlace'
+import { applyToneMapToCanvas, type TransferKind } from './colorConvert'
+import { framingForTarget } from './multiExport'
 import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
 export type DrawContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -15,7 +18,11 @@ export interface ComposeOptions {
   transparent?: boolean
   neighbors?: Map<string, NeighborFrames>
   playheadHint?: number
+  exportTargetId?: string
+  sourceTransfer?: TransferKind
 }
+
+let composeFraming: { x: number; y: number; scale: number } | null = null
 
 function sourceSize(source: FrameSource): { width: number; height: number } {
   const width = source.displayWidth ?? source.videoWidth ?? source.naturalWidth ?? source.width ?? 0
@@ -39,10 +46,11 @@ function drawTransformed(
   const sw = crop.w * size.width
   const sh = crop.h * size.height
   const rect = fittedRect(sw, sh, width, height, clipFit(clip))
-  const scale = clipScale(clip)
+  const framing = composeFraming
+  const scale = framing?.scale ?? clipScale(clip)
   const rotation = (clipRotation(clip) * Math.PI) / 180
-  const cx = (clip.x ?? 0.5) * width
-  const cy = (clip.y ?? 0.5) * height
+  const cx = (framing?.x ?? clip.x ?? 0.5) * width
+  const cy = (framing?.y ?? clip.y ?? 0.5) * height
   const stabilize = stabilizeDrawOffset(clip, playhead, width, height)
   ctx.save()
   ctx.translate(cx + stabilize.dx, cy + stabilize.dy)
@@ -77,8 +85,13 @@ function drawClipContent(
   if (!asset) return
   if (clip.kind === 'video') {
     const frame = frames.get(clip.id)
-    if (frame) drawTransformed(ctx, prepareClipFrame(clip, frame, neighbors?.get(clip.id)), clip, width, height, playhead)
-    else {
+    if (frame) {
+      composeFraming = composeTargetId ? framingForTarget(clip, composeTargetId) : null
+      drawTransformed(ctx, prepareClipFrame(clip, frame, neighbors?.get(clip.id)), clip, width, height, playhead)
+      composeFraming = null
+      const mode = clipDeinterlace(clip)
+      if (mode !== 'off') applyDeinterlaceToCanvas(ctx, width, height, mode)
+    } else {
       ctx.fillStyle = '#111827'
       ctx.fillRect(0, 0, width, height)
     }
@@ -88,6 +101,8 @@ function drawClipContent(
     if (image) drawTransformed(ctx, prepareClipFrame(clip, image), clip, width, height, playhead)
   }
 }
+
+let composeTargetId: string | undefined
 
 function applyClipDenoise(ctx: DrawContext, clip: TimelineClip, width: number, height: number): void {
   const settings = clipDenoise(clip)
@@ -107,6 +122,7 @@ export function composeTimelineFrame(
   images: Map<string, FrameSource>,
   options: ComposeOptions = {},
 ): void {
+  composeTargetId = options.exportTargetId
   if (options.transparent) {
     ctx.clearRect(0, 0, width, height)
   } else {
@@ -184,6 +200,11 @@ export function composeTimelineFrame(
     applyClipDenoise(ctx, clip, width, height)
     ctx.restore()
     drawn.add(raw.id)
+  }
+
+  const transfer = options.sourceTransfer ?? assets.find((asset) => asset.colorTransfer)?.colorTransfer
+  if (transfer === 'hlg' || transfer === 'pq') {
+    applyToneMapToCanvas(ctx, width, height, transfer)
   }
 
   const textClips = clips.filter((clip) => clip.kind === 'text' && !hidden.has(clip.trackId))

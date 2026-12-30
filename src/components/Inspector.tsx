@@ -164,6 +164,22 @@ function ClipTools({ clip }: { clip: NonNullable<ReturnType<typeof selectInspect
             Chroma
             <input id="denoise-chroma" name="denoise-chroma" data-testid="denoise-chroma" type="range" min={0} max={1} step={0.01} value={clip.denoiseChroma ?? 0} onChange={(event) => updateClip(clip.id, { denoiseChroma: Number(event.target.value) })} />
           </label>
+          {clip.kind === 'video' ? (
+            <label className="field" htmlFor="clip-deinterlace">
+              Deinterlace
+              <select
+                id="clip-deinterlace"
+                name="clip-deinterlace"
+                data-testid="clip-deinterlace"
+                value={clip.deinterlace ?? 'off'}
+                onChange={(event) => updateClip(clip.id, { deinterlace: event.target.value as 'off' | 'bob' | 'blend' })}
+              >
+                <option value="off">Off</option>
+                <option value="blend">Blend</option>
+                <option value="bob">Bob</option>
+              </select>
+            </label>
+          ) : null}
         </section>
       ) : null}
       {clip.kind === 'video' || clip.kind === 'audio' ? (

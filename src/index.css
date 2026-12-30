@@ -1419,6 +1419,10 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: var(--panel);
 }
 
 @media (max-width: 480px) {
@@ -1653,9 +1657,25 @@ input[type="range"]::-moz-range-thumb {
 .preview-tools {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 4px 14px;
   min-width: 0;
+}
+
+.render-cache-mark {
+  position: absolute;
+  top: 0;
+  height: 3px;
+  background: #5eead4;
+  pointer-events: none;
+}
+
+.preview-tools .field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
 }
 
 .voiceover-recorder {

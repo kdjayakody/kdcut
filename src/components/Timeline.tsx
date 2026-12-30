@@ -18,6 +18,7 @@ import { Range } from './Range'
 import { ClipContextMenu } from './ClipContextMenu'
 import { ClipWaveform } from './ClipWaveform'
 import { loadAudioScrubEnabled, playScrubGrain, saveAudioScrubEnabled } from '../lib/audioScrub'
+import { planRenderSegments } from '../lib/renderCache'
 
 const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
 
@@ -52,6 +53,7 @@ async function captureFreezeFrame(): Promise<Blob | null> {
 export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void; ref?: Ref<TimelineHandle> }) {
   const tracks = useProjectStore((state) => state.tracks)
   const clips = useProjectStore((state) => state.clips)
+  const cachedKeys = useMemo(() => new Set<string>(), [])
   const assets = useProjectStore((state) => state.assets)
   const markers = useProjectStore((state) => state.markers)
   const playhead = useProjectStore((state) => state.playhead)
@@ -677,6 +679,17 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
               <span key={tick} className="tick" style={{ left: labelWidth + tick * pxPerSecond }}>
                 {formatTick(tick)}
               </span>
+            ))}
+            {planRenderSegments(clips, tracks, 0, totalDuration).filter((segment) => cachedKeys.has(segment.key)).map((segment) => (
+              <div
+                key={segment.key}
+                className="render-cache-mark"
+                data-testid="render-cache-mark"
+                style={{
+                  left: labelWidth + segment.start * pxPerSecond,
+                  width: Math.max(2, (segment.end - segment.start) * pxPerSecond),
+                }}
+              />
             ))}
             {inPoint != null && outPoint != null ? (
               <div

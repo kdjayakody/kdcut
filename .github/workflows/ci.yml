@@ -24,6 +24,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: RUSTFLAGS="-C target-feature=+simd128" cargo clippy -p kdcut-core --target wasm32-unknown-unknown -- -D warnings
       - run: npm ci
       - run: npm run lint
       - run: npm run build:wasm

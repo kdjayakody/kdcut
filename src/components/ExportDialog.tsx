@@ -12,6 +12,10 @@ import {
   type ExportSettings,
 } from '../lib/exportSettings'
 import { describeExportRange, markedExportRange } from '../lib/exportRange'
+import { DEFAULT_EXPORT_TARGETS } from '../lib/multiExport'
+import { planTargetSize, TARGET_SIZE_PRESETS_MB, targetBytesFromMegabytes } from '../lib/targetSize'
+import { planSmartExport } from '../lib/smartExport'
+import type { MediaAsset, TimelineClip, Track } from '../types'
 
 export function ExportDialog({
   open,
@@ -22,6 +26,10 @@ export function ExportDialog({
   timelineDuration,
   inPoint,
   outPoint,
+  clips,
+  assets,
+  tracks,
+  bitrateControl,
   onClose,
   onExport,
 }: {
@@ -33,6 +41,10 @@ export function ExportDialog({
   timelineDuration: number
   inPoint: number | null
   outPoint: number | null
+  clips: TimelineClip[]
+  assets: MediaAsset[]
+  tracks: Track[]
+  bitrateControl: boolean
   onClose: () => void
   onExport: (settings: ExportSettings, rangeMode: 'inout' | 'full') => void
 }) {
@@ -93,6 +105,27 @@ export function ExportDialog({
   const activeRange = marked.marked && rangeMode === 'inout' ? marked : full
   const size = resolveExportSize(settings.resolution, projectWidth, projectHeight)
   const estimate = estimateExportBytes(activeRange.duration || duration, settings.quality)
+  const targetPlan = settings.targetSizeMb
+    ? planTargetSize({
+        durationSec: activeRange.duration || duration,
+        targetBytes: targetBytesFromMegabytes(settings.targetSizeMb),
+        width: size.width,
+        height: size.height,
+        frameRate: settings.frameRate,
+        bitrateControl,
+      })
+    : null
+  const smartPlan = settings.smartExport
+    ? planSmartExport({
+        clips,
+        assets,
+        tracks,
+        startTime: activeRange.start,
+        duration: activeRange.duration || duration,
+        width: size.width,
+        height: size.height,
+      })
+    : null
 
   return (
     <div className="modal-backdrop" data-testid="export-dialog-backdrop">
@@ -114,6 +147,7 @@ export function ExportDialog({
           onSubmit={(event) => {
             event.preventDefault()
             saveExportSettings(settings)
+            if (targetPlan?.impossible) return
             onExport(settings, marked.marked ? rangeMode : 'full')
           }}
         >
@@ -234,12 +268,72 @@ export function ExportDialog({
           <p className="export-range-label" data-testid="export-range-label">
             {describeExportRange(activeRange)}
           </p>
+          <label className="field" htmlFor="export-target-size">
+            Target file size
+            <select
+              id="export-target-size"
+              name="export-target-size"
+              data-testid="export-target-size"
+              value={settings.targetSizeMb ?? ''}
+              disabled={!bitrateControl}
+              onChange={(event) => setSettings({
+                ...settings,
+                targetSizeMb: event.target.value ? Number(event.target.value) : null,
+              })}
+            >
+              <option value="">Quality preset</option>
+              {TARGET_SIZE_PRESETS_MB.map((sizeMb) => (
+                <option key={sizeMb} value={sizeMb}>{sizeMb} MB</option>
+              ))}
+            </select>
+          </label>
+          {!bitrateControl ? (
+            <p className="hint">Target file size needs an encoder that can control bitrate. Quality presets still work.</p>
+          ) : null}
+          {targetPlan?.warning ? (
+            <p className="export-estimate" data-testid="export-target-warning">{targetPlan.warning}</p>
+          ) : null}
+          <label className="field" htmlFor="export-smart">
+            <input
+              id="export-smart"
+              name="export-smart"
+              data-testid="export-smart"
+              type="checkbox"
+              checked={settings.smartExport}
+              onChange={(event) => setSettings({ ...settings, smartExport: event.target.checked })}
+            />
+            Smart export
+          </label>
+          {smartPlan ? (
+            <p className="export-estimate" data-testid="export-smart-plan">{smartPlan.message}</p>
+          ) : (
+            <p className="hint">Smart export copies unchanged video and re-encodes only the edited parts.</p>
+          )}
+          <fieldset className="export-range" data-testid="export-targets">
+            <legend>Also export</legend>
+            {DEFAULT_EXPORT_TARGETS.map((target) => (
+              <label key={target.id}>
+                <input
+                  type="checkbox"
+                  name={`export-target-${target.id}`}
+                  checked={settings.extraTargets.includes(target.id)}
+                  onChange={(event) => {
+                    const extraTargets = event.target.checked
+                      ? [...settings.extraTargets, target.id]
+                      : settings.extraTargets.filter((id) => id !== target.id)
+                    setSettings({ ...settings, extraTargets })
+                  }}
+                />
+                {target.label}
+              </label>
+            ))}
+          </fieldset>
           <p className="export-estimate" data-testid="export-estimate">
-            {size.width}×{size.height} · about {formatByteSize(estimate)}
+            {size.width}×{size.height} · about {formatByteSize(targetPlan?.estimatedBytes ?? estimate)}
           </p>
           <div className="export-dialog-actions">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn btn-primary" data-testid="export-dialog-submit">Export</button>
+            <button type="submit" className="btn btn-primary" data-testid="export-dialog-submit" disabled={Boolean(targetPlan?.impossible)}>Export</button>
           </div>
         </form>
       </div>
