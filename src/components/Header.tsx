@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { exportAudioOnly, type AudioExportFormat } from '../lib/exportAudioOnly'
-import { exportAnimatedGif, exportAnimatedWebp } from '../lib/exportAnimation'
+import { estimateAnimationBytes, exportAnimatedGif, exportAnimatedWebp } from '../lib/exportAnimation'
 import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
-import { defaultExportFileName, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
+import { defaultExportFileName, formatByteSize, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
 import { extensionForMime, pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
@@ -13,6 +13,7 @@ import { Icon } from './Icon'
 export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boolean; onShowHistory?: () => void; onShowUndoHistory?: () => void }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
+  const [animationEstimates, setAnimationEstimates] = useState<{ gif: number | null; webp: number | null }>({ gif: null, webp: null })
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -175,6 +176,42 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
       setExportProgress(null)
     }
   }
+
+  const animationSizeLabel = (kind: 'gif' | 'webp') => {
+    const bytes = animationEstimates[kind]
+    return bytes ? 'About ' + formatByteSize(bytes) + '.' : 'Estimating size…'
+  }
+
+  useEffect(() => {
+    if (!exportMenuOpen || clips.length === 0) return
+    let cancelled = false
+    setAnimationEstimates({ gif: null, webp: null })
+    const rangeStart = inPoint ?? 0
+    const options = {
+      clips,
+      assets,
+      tracks,
+      width,
+      height,
+      startTime: rangeStart,
+      duration: Math.max(0.1, (outPoint ?? duration()) - rangeStart),
+      frameRate: Math.min(frameRate, 15),
+      volume,
+      muted,
+    }
+    void (async () => {
+      try {
+        const gif = await estimateAnimationBytes('gif', options)
+        const webp = await estimateAnimationBytes('webp', options)
+        if (!cancelled) setAnimationEstimates({ gif, webp })
+      } catch {
+        // Leave the estimate unavailable if a sample frame cannot be rendered.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [exportMenuOpen, clips, assets, tracks, width, height, inPoint, outPoint, duration, frameRate, volume, muted])
 
   const onExportAnimation = async (kind: 'gif' | 'webp') => {
     setExportMenuOpen(false)
@@ -410,7 +447,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
               >
                 <span className="export-menu-title">Animated GIF</span>
                 <span className="export-menu-hint">
-                  Local looping GIF of the marked range, up to 15 fps.
+                  Local looping GIF of the marked range, up to 15 fps. {animationSizeLabel('gif')}
                 </span>
               </button>
               <button
@@ -422,7 +459,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
               >
                 <span className="export-menu-title">Animated WebP</span>
                 <span className="export-menu-hint">
-                  Smaller animation when this browser can encode WebP frames.
+                  Smaller animation when this browser can encode WebP frames. {animationSizeLabel('webp')}
                 </span>
               </button>
               <button

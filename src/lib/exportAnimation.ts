@@ -99,3 +99,43 @@ function muxAnimatedWebp(frames: Uint8Array[], width: number, height: number, du
   copy.set(riff)
   return new Blob([copy], { type: 'image/webp' })
 }
+
+/**
+ * Estimate animation size by encoding a few frames spread across the range
+ * and scaling their average size by the total frame count.
+ */
+export async function estimateAnimationBytes(
+  kind: 'gif' | 'webp',
+  options: RenderFramesOptions,
+  samples = 3,
+): Promise<number> {
+  const frameRate = Math.max(1, options.frameRate)
+  const frameCount = Math.max(1, Math.round(Math.max(0.1, options.duration) * frameRate))
+  const picks = Math.min(samples, frameCount)
+  let total = 0
+  for (let i = 0; i < picks; i += 1) {
+    const index = Math.min(frameCount - 1, Math.floor(((i + 0.5) * frameCount) / picks))
+    await renderTimelineFrames(
+      { ...options, startTime: options.startTime + index / frameRate, duration: 1 / frameRate, onProgress: undefined },
+      async (canvas) => {
+        if (kind === 'gif') {
+          const ctx = canvas.getContext('2d')
+          if (!ctx) return
+          const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+          total += encodeGif({
+            width: canvas.width,
+            height: canvas.height,
+            frames: [{ rgba, delayCs: Math.max(2, Math.round(100 / frameRate)) }],
+            loop: 0,
+          }).size
+        } else {
+          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82))
+          total += blob?.size ?? 0
+        }
+      },
+    )
+  }
+  const average = total / picks
+  // Container overhead grows a little with each extra frame.
+  return Math.round(average * frameCount + frameCount * 16)
+}
