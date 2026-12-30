@@ -31,13 +31,29 @@ export function denoiseImageData(image: ImageData, settings: DenoiseSettings): I
   const lumaSigma = 8 + lumaStrength * 28
   const chromaSigma = 10 + chromaStrength * 36
 
+  // Precompute luma and the Gaussian weights so the inner loop avoids per-pixel exp() and hypot().
+  const lumaPlane = new Float32Array(width * height)
+  for (let p = 0, i = 0; p < lumaPlane.length; p += 1, i += 4) lumaPlane[p] = lumaOf(src[i], src[i + 1], src[i + 2])
+  const span = radius * 2 + 1
+  const spatialWeights = new Float32Array(span * span)
+  for (let oy = -radius; oy <= radius; oy += 1) {
+    for (let ox = -radius; ox <= radius; ox += 1) {
+      spatialWeights[(oy + radius) * span + ox + radius] = Math.exp(-(ox * ox + oy * oy) / 2)
+    }
+  }
+  const lumaWeights = new Float32Array(256)
+  for (let d = 0; d < 256; d += 1) lumaWeights[d] = Math.exp(-(d * d) / (2 * lumaSigma * lumaSigma))
+  const chromaWeights = new Float32Array(3 * 255 * 255 + 1)
+  for (let d = 0; d < chromaWeights.length; d += 1) chromaWeights[d] = Math.exp(-d / (2 * chromaSigma * chromaSigma))
+
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const i = (y * width + x) * 4
+      const p = y * width + x
+      const i = p * 4
       const cr = src[i]
       const cg = src[i + 1]
       const cb = src[i + 2]
-      const cy = lumaOf(cr, cg, cb)
+      const cy = lumaPlane[p]
       let wSum = 0
       let rSum = 0
       let gSum = 0
@@ -49,16 +65,19 @@ export function denoiseImageData(image: ImageData, settings: DenoiseSettings): I
         for (let ox = -radius; ox <= radius; ox += 1) {
           const xx = x + ox
           if (xx < 0 || xx >= width) continue
-          const j = (yy * width + xx) * 4
+          const q = yy * width + xx
+          const j = q * 4
           const nr = src[j]
           const ng = src[j + 1]
           const nb = src[j + 2]
-          const ny = lumaOf(nr, ng, nb)
-          const dy = ny - cy
-          const dc = Math.hypot(nr - cr, ng - cg, nb - cb)
-          const spatial = ox * ox + oy * oy
-          const lumaW = Math.exp(-spatial / 2) * Math.exp(-(dy * dy) / (2 * lumaSigma * lumaSigma))
-          const chromaW = Math.exp(-spatial / 2) * Math.exp(-(dc * dc) / (2 * chromaSigma * chromaSigma))
+          const ny = lumaPlane[q]
+          const dy = Math.min(255, Math.round(Math.abs(ny - cy)))
+          const dr = nr - cr
+          const dg = ng - cg
+          const db = nb - cb
+          const spatial = spatialWeights[(oy + radius) * span + ox + radius]
+          const lumaW = spatial * lumaWeights[dy]
+          const chromaW = spatial * chromaWeights[dr * dr + dg * dg + db * db]
           const w = lumaStrength * lumaW + chromaStrength * chromaW + 1e-6
           wSum += w
           rSum += nr * w
