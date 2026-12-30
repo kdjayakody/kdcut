@@ -279,6 +279,9 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 10px;
   background: var(--raised);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .export-menu-item {
