@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { mediaRuntime } from '../engine/runtime'
+import { previewScheduler } from '../lib/decodeScheduler'
 import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
@@ -94,6 +95,13 @@ export function Preview() {
 
     mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks)
     mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks)
+    previewScheduler.cancelStale()
+    void previewScheduler.prepareTimeline(clips, assets, playhead).then((frames) => {
+      const latest = useProjectStore.getState()
+      if (latest.playing) return
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks, frames)
+    }).catch(() => undefined)
+    previewScheduler.prefetch(clips, assets, playhead, frameRate)
 
     const redraw = () => {
       const latest = useProjectStore.getState()
@@ -106,6 +114,19 @@ export function Preview() {
         latest.height,
         latest.tracks,
       )
+      void previewScheduler.prepareTimeline(latest.clips, latest.assets, latest.playhead).then((frames) => {
+        if (useProjectStore.getState().playing) return
+        mediaRuntime.draw(
+          ctx,
+          latest.clips,
+          latest.assets,
+          latest.playhead,
+          latest.width,
+          latest.height,
+          latest.tracks,
+          frames,
+        )
+      }).catch(() => undefined)
     }
 
     const elements = mediaRuntime.getMediaElements()
@@ -128,7 +149,7 @@ export function Preview() {
         image.removeEventListener('load', redraw)
       }
     }
-  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks])
+  }, [playing, clips, assets, playhead, volume, muted, width, height, tracks, frameRate])
 
   useEffect(() => {
     if (!playing) return
@@ -176,6 +197,7 @@ export function Preview() {
         latest.tracks,
       )
       mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks)
+      previewScheduler.prefetch(latest.clips, latest.assets, latest.playhead, latest.frameRate)
       if (latest.playing) {
         frame = requestAnimationFrame(tick)
       }

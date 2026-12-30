@@ -469,6 +469,7 @@ export class MediaRuntime {
     width: number,
     height: number,
     tracks: Track[] = [],
+    decodedFrames?: Map<string, CanvasImageSource>,
   ): void {
     ctx.fillStyle = '#05060a'
     ctx.fillRect(0, 0, width, height)
@@ -498,6 +499,17 @@ export class MediaRuntime {
       }
 
       if (clip.kind === 'video') {
+        const decoded = decodedFrames?.get(clip.id)
+        if (decoded) {
+          const source = decoded as CanvasImageSource & { displayWidth?: number; displayHeight?: number; videoWidth?: number; videoHeight?: number }
+          const srcW = source.displayWidth ?? source.videoWidth ?? 0
+          const srcH = source.displayHeight ?? source.videoHeight ?? 0
+          if (srcW > 0 && srcH > 0) {
+            drawTransformed(ctx, decoded, srcW, srcH, clip, width, height)
+            ctx.restore()
+            continue
+          }
+        }
         const video = this.videos.get(clip.id)
         if (video && video.readyState >= 2 && video.videoWidth > 0 && !video.seeking) {
           drawTransformed(ctx, video, video.videoWidth, video.videoHeight, clip, width, height)
