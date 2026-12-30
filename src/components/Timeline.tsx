@@ -7,7 +7,7 @@ import {
   useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
   type Ref,
 } from 'react'
-import { labelTextColor } from '../lib/labels'
+import { clipLabelName, CLIP_LABELS, labelTextColor } from '../lib/labels'
 import { createId } from '../lib/ids'
 import { saveMediaBlob } from '../lib/idb'
 import { mediaRuntime } from '../engine/runtime'
@@ -17,6 +17,8 @@ import { Icon, type IconName } from './Icon'
 import { Range } from './Range'
 import { ClipContextMenu } from './ClipContextMenu'
 import { ClipWaveform } from './ClipWaveform'
+import { ClipFilmstrip } from './ClipFilmstrip'
+import { clipDisplayName, nextTrackHeight, trackRowHeight } from '../lib/clipDisplay'
 import { loadAudioScrubEnabled, playScrubGrain, saveAudioScrubEnabled } from '../lib/audioScrub'
 
 const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
@@ -110,6 +112,18 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const reverseSelected = useProjectStore((state) => state.reverseSelected)
   const freezeFrame = useProjectStore((state) => state.freezeFrame)
   const splitSelected = useProjectStore((state) => state.splitSelected)
+  const splitAllAtPlayhead = useProjectStore((state) => state.splitAllAtPlayhead)
+  const snapping = useProjectStore((state) => state.snapping)
+  const setSnapping = useProjectStore((state) => state.setSnapping)
+  const snapGuide = useProjectStore((state) => state.snapGuide)
+  const labelFilter = useProjectStore((state) => state.labelFilter)
+  const setLabelFilter = useProjectStore((state) => state.setLabelFilter)
+  const labelNames = useProjectStore((state) => state.labelNames)
+  const setTrackColor = useProjectStore((state) => state.setTrackColor)
+  const setTrackHeight = useProjectStore((state) => state.setTrackHeight)
+  const toggleTrackCollapsed = useProjectStore((state) => state.toggleTrackCollapsed)
+  const toggleClipDisabled = useProjectStore((state) => state.toggleClipDisabled)
+  const selectClipsByLabel = useProjectStore((state) => state.selectClipsByLabel)
   const deleteSelected = useProjectStore((state) => state.deleteSelected)
   const addTextOverlay = useProjectStore((state) => state.addTextOverlay)
   const timelineRef = useRef<HTMLElement>(null)
@@ -304,6 +318,13 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     if (!changed) return
     commitHistorySnapshot(drag.beforeClips)
     persist()
+    if (drag.mode === 'start' || drag.mode === 'end') {
+      const clip = afterClips.find((item) => item.id === drag.clipId)
+      if (clip && !useProjectStore.getState().busyLabel && useProjectStore.getState().exportProgress === null) {
+        useProjectStore.getState().setStatusMessage(`Trimmed clip to ${clip.duration.toFixed(2)} s`)
+      }
+    }
+    useProjectStore.getState().setSnapGuide(null)
   }
 
   const ticks = useMemo(() => rulerTicks(totalDuration, tickStep), [totalDuration, tickStep])
@@ -427,11 +448,48 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           disabled={!selectedClipId}
           onClick={splitSelected}
           aria-label="Split at playhead"
-          title="Split the selected clip at the playhead"
+          title="Split the selected clip at the playhead (S)"
         >
           <Icon name="split" />
           <span className="btn-label">Split</span>
         </button>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          data-testid="split-all"
+          onClick={splitAllAtPlayhead}
+          aria-label="Split all at playhead"
+          title="Split all tracks at the playhead (Shift+S)"
+        >
+          <Icon name="split" />
+          <span className="btn-label">Split all</span>
+        </button>
+        <button
+          type="button"
+          className={`btn btn-quiet ${snapping ? 'btn-primary' : ''}`}
+          data-testid="snap-toggle"
+          aria-pressed={snapping}
+          aria-label="Snap clips"
+          title="Snap clips and the playhead (N)"
+          onClick={() => setSnapping(!snapping)}
+        >
+          Snap
+        </button>
+        <label className="label-filter">
+          <span className="sr-only">Filter clips by colour label</span>
+          <select
+            data-testid="label-filter"
+            aria-label="Filter clips by colour label"
+            value={labelFilter[0] ?? ''}
+            onChange={(event) => setLabelFilter(event.target.value ? [event.target.value] : [])}
+          >
+            <option value="">All labels</option>
+            <option value="unlabelled">Unlabelled</option>
+            {CLIP_LABELS.map((label) => (
+              <option key={label.id} value={label.hex}>{clipLabelName(label.hex, labelNames)}</option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className="btn btn-quiet"
@@ -617,22 +675,30 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
             const selStart = Math.max(0, (x - labelWidth) / pxPerSecond)
             const selEnd = Math.max(0, (x + w - labelWidth) / pxPerSecond)
             const matching: string[] = []
-            tracks.forEach((track, index) => {
-              const trackTop = 28 + index * 56
-              const trackBottom = trackTop + 56
-              if (y + h < trackTop || y > trackBottom) return
-              for (const clip of clips) {
-                if (clip.trackId !== track.id) continue
-                if (clip.start + clip.duration >= selStart && clip.start <= selEnd) {
-                  matching.push(clip.id)
+            let trackTop = 28
+            tracks.forEach((track) => {
+              const height = trackRowHeight(track)
+              const trackBottom = trackTop + height
+              if (!(y + h < trackTop || y > trackBottom)) {
+                for (const clip of clips) {
+                  if (clip.trackId !== track.id) continue
+                  if (clip.start + clip.duration >= selStart && clip.start <= selEnd) {
+                    matching.push(clip.id)
+                  }
                 }
               }
+              trackTop = trackBottom
             })
             selectClips(matching)
           }}
           onPointerUp={() => {
+            const selecting = Boolean(marqueeRef.current?.moved)
             marqueeRef.current = null
             setMarquee(null)
+            if (selecting && !useProjectStore.getState().busyLabel && useProjectStore.getState().exportProgress === null) {
+              const count = useProjectStore.getState().selectedClipIds.length
+              useProjectStore.getState().setStatusMessage(count > 0 ? `Selected ${count} clip${count === 1 ? '' : 's'}` : 'Selection cleared')
+            }
           }}
           onPointerCancel={() => {
             marqueeRef.current = null
@@ -748,9 +814,10 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
             ))}
           </div>
           {tracks.map((track) => (
-            <div className="track-row" key={track.id}>
+            <div className={`track-row ${track.collapsed ? 'collapsed' : ''}`} key={track.id} style={{ minHeight: trackRowHeight(track) }}>
               <div
                 className={`track-label ${selectedTrackId === track.id ? 'selected' : ''} ${track.locked ? 'locked' : ''}`}
+                style={track.color ? { boxShadow: `inset 3px 0 0 ${track.color}` } : undefined}
                 title={track.name}
                 onClick={() => selectTrack(track.id)}
                 onContextMenu={(event) => {
@@ -767,6 +834,8 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
               >
                 <Icon name={TRACK_ICONS[track.kind]} size={15} />
                 <span>{trackLabelText(track.name, layoutMode)}</span>
+                <button type="button" className="btn btn-quiet track-mix-btn" data-testid={`track-collapse-${track.id}`} aria-pressed={Boolean(track.collapsed)} aria-label={track.collapsed ? `Expand ${track.name}` : `Collapse ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackCollapsed(track.id) }}>{track.collapsed ? '+' : '–'}</button>
+                <button type="button" className="btn btn-quiet track-mix-btn" data-testid={`track-height-${track.id}`} aria-label={`Change height of ${track.name}`} onClick={(event) => { event.stopPropagation(); setTrackHeight(track.id, nextTrackHeight(trackRowHeight(track))) }}>H</button>
                 <span className="track-mix">
                   <button type="button" className="btn btn-quiet track-mix-btn" data-testid={`track-lock-${track.id}`} aria-pressed={Boolean(track.locked)} aria-label={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`} title={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackLock(track.id) }}><Icon name={track.locked ? 'unlock' : 'lock'} size={12} /></button>
                   {track.kind !== 'audio' ? (
@@ -850,7 +919,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                     <button
                       type="button"
                       aria-pressed={isSelected}
-                      aria-label={`${clip.text?.trim() || clip.name}, ${clip.kind} at ${clip.start.toFixed(3)} s`}
+                      aria-label={`${clipDisplayName(clip, assets)}${clip.labelColor ? `, ${clipLabelName(clip.labelColor, labelNames)}` : ''}${clip.disabled ? ', disabled' : ''}, ${clip.kind} at ${clip.start.toFixed(3)} s`}
                       key={clip.id}
                       onClick={(event) => {
                         // Pointer presses are handled in onPointerDown; detail is 0 for keyboard activation.
@@ -860,11 +929,12 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                           event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'toggle' : 'replace',
                         )
                       }}
-                      className={`clip ${isSelected ? 'selected' : ''} ${clipWidthPx < 88 ? 'narrow' : ''}`}
+                      className={`clip ${isSelected ? 'selected' : ''} ${clipWidthPx < 88 ? 'narrow' : ''} ${clip.disabled ? 'disabled' : ''} ${clip.groupId ? 'grouped' : ''} ${labelFilter.length > 0 && !labelFilter.includes(clip.labelColor ?? 'unlabelled') && !(labelFilter.includes('unlabelled') && !clip.labelColor) ? 'dimmed' : ''}`}
                       data-testid={`clip-${clip.kind}`}
                       style={{
                         ['--clip-start' as string]: `${clip.start * pxPerSecond}px`,
                         width: clipWidthPx,
+                        height: Math.max(16, trackRowHeight(track) - 12),
                         background: clipColor(clip),
                         color: clip.labelColor ? labelTextColor(clip.labelColor) : undefined,
                       }}
@@ -1006,13 +1076,19 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                           }}
                         />
                       ) : null}
+                      <ClipFilmstrip
+                        clip={clip}
+                        asset={assets.find((item) => item.id === clip.assetId)}
+                        width={clipWidthPx}
+                      />
                       <ClipWaveform
                         clip={clip}
                         asset={assets.find((item) => item.id === clip.assetId)}
                         width={clipWidthPx}
                       />
                       <span className="clip-label">
-                        {clip.kind === 'text' ? clip.text : clip.name}
+                        {clip.kind === 'text' ? clip.text : clipDisplayName(clip, assets)}
+                        {clip.labelColor && clipWidthPx >= 120 ? ` · ${clipLabelName(clip.labelColor, labelNames)}` : ''}
                       </span>
                       {hasVisualFade ? (
                         <span
@@ -1035,6 +1111,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
         </div>
       </div>
       {bladeX != null && tool === 'blade' ? <div className="blade-line" style={{ left: bladeX }} /> : null}
+      {snapGuide != null ? <div className="snap-guide" data-testid="snap-guide" style={{ left: labelWidth + snapGuide * pxPerSecond }} /> : null}
       {menu ? (
         <ClipContextMenu
           x={menu.x}
@@ -1043,6 +1120,8 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           openedAt={menu.openedAt}
           actions={menu.clipId ? [
             { id: 'split', label: 'Split at playhead', onSelect: () => useProjectStore.getState().splitSelected() },
+            { id: 'disable', label: 'Disable / enable clip', onSelect: () => toggleClipDisabled() },
+            { id: 'select-label', label: 'Select clips with this label', onSelect: () => selectClipsByLabel() },
             { id: 'delete', label: 'Delete', onSelect: () => deleteSelected() },
             { id: 'duplicate', label: 'Duplicate', onSelect: () => duplicateSelected() },
             { id: 'copy', label: 'Copy', onSelect: () => copySelected() },
@@ -1064,6 +1143,12 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 }]
               : []),
             { id: 'remove-track', label: 'Delete track', onSelect: () => removeTrack(menu.trackId) },
+            ...CLIP_LABELS.map((label) => ({
+              id: `track-color-${label.id}`,
+              label: `Colour track ${clipLabelName(label.hex, labelNames)}`,
+              onSelect: () => setTrackColor(menu.trackId, label.hex),
+            })),
+            { id: 'clear-track-color', label: 'Clear track colour', onSelect: () => setTrackColor(menu.trackId, null) },
           ] : [
             { id: 'close-gap', label: 'Close gap', onSelect: () => closeGap(menu.trackId, menu.time) },
           ]}
