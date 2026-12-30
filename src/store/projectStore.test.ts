@@ -646,3 +646,23 @@ it('keeps the Inspector inside the range after Ctrl-clicks and stale primary IDs
   expect(read().selectedClipId).toBeNull()
   expect(selectInspectorClip(read())).toBeUndefined()
 })
+
+it('rejects conflicting media edits without changing history and allows touching edges', () => {
+  const first = { ...sampleVideoClip, duration: 2, trimOut: 2 }
+  const second = { ...first, id: 'second', start: 2 }
+  seedStore([sampleVideoAsset], [first, second], 1)
+  const store = useProjectStore.getState()
+  store.moveClip(second.id, 1)
+  store.moveClips([{ id: second.id, start: 1 }])
+  store.trimClip(first.id, 'end', 3)
+  store.updateClip(first.id, { start: 1 })
+  store.selectClip(first.id, 'replace')
+  store.copySelected()
+  store.pasteClipboard()
+  store.duplicateSelected()
+  expect(useProjectStore.getState().clips).toEqual([first, second])
+  expect(useProjectStore.getState().past).toEqual(store.past)
+  store.moveClip(second.id, 4)
+  store.moveClip(second.id, 2)
+  expect(useProjectStore.getState().clips[1].start).toBe(2)
+})

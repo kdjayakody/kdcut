@@ -1,3 +1,4 @@
+import { followPosition } from '../lib/follow'
 import { formatTick, rulerTicks } from '../lib/ruler'
 import { clampFades, supportsVisualFade } from '../lib/fade'
 import { pinchZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft } from '../lib/layout'
@@ -146,6 +147,28 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     inner.style.minWidth = left ? `calc(100% + ${Math.ceil(left)}px)` : ''
     if (left !== null) el.scrollLeft = left
   }, [labelWidth, pxPerSecond, totalDuration])
+  const playing = useProjectStore((state) => state.playing)
+  const manual = useRef(false)
+  useLayoutEffect(() => {
+    const pane = scrollRef.current
+    if (!playing || !pane) return
+    manual.current = false
+    const suspend = () => { manual.current = true }
+    pane.addEventListener('wheel', suspend)
+    pane.addEventListener('pointerdown', suspend)
+    return () => {
+      pane.removeEventListener('wheel', suspend)
+      pane.removeEventListener('pointerdown', suspend)
+    }
+  }, [playing])
+
+  useLayoutEffect(() => {
+    const pane = scrollRef.current
+    if (!playing || manual.current || dragRef.current || !pane) return
+    const left = followPosition(labelWidth + playhead * pxPerSecond, pane.scrollLeft, pane.clientWidth, labelWidth)
+    if (left !== pane.scrollLeft) pane.scrollLeft = left
+  }, [playing, playhead, pxPerSecond, labelWidth])
+
 
   useEffect(() => {
     const el = timelineRef.current
@@ -492,7 +515,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
             }}
           >
             {ticks.map((tick) => (
-              <span key={tick} className="tick" style={{ left: labelWidth + tick * pxPerSecond }}>
+              <span key={tick} className="tick" style={{ left: labelWidth + tick * pxPerSecond, paddingLeft: tick === 0 ? 14 : undefined }}>
                 {formatTick(tick)}
               </span>
             ))}

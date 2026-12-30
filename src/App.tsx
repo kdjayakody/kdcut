@@ -1,3 +1,4 @@
+import { boundaryTime } from './lib/boundary'
 import { canDeleteFromButton } from './lib/shortcuts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
@@ -171,6 +172,14 @@ export default function App() {
       if (event.key === ']') {
         event.preventDefault()
         jumpToNextMarker()
+        return
+      }
+      const state = useProjectStore.getState()
+      const boundary = boundaryTime(event, state.clips)
+      if (boundary !== undefined) {
+        event.preventDefault()
+        state.setPlaying(false)
+        state.setPlayhead(boundary)
         return
       }
       if (event.key === 'ArrowLeft') {

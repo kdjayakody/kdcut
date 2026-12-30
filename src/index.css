@@ -438,6 +438,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .asset-card {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) auto;
   gap: 10px;
@@ -973,6 +974,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .clip {
+  box-shadow: inset 2px 0 #000b, inset -2px 0 #000b;
   position: absolute;
   top: 6px;
   left: var(--clip-start);
@@ -1500,5 +1502,19 @@ input[type="range"]::-moz-range-thumb {
 
   .spinner {
     animation-duration: 3s;
+  }
+}
+
+.inspector-body > * {
+  flex-shrink: 0;
+}
+
+@media (max-height: 680px) {
+  .media-bin {
+    overflow-y: auto;
+  }
+
+  .media-bin .asset-list {
+    flex: 1 0 88px;
   }
 }

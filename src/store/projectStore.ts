@@ -1,3 +1,4 @@
+import { readPreviewAudio, savePreviewAudio } from '../lib/previewAudio'
 import { create } from 'zustand'
 import { createId } from '../lib/ids'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
@@ -186,6 +187,20 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
   }
 }
 
+// Keep layered text and existing projects intact. Reject conflicting media edits as a unit.
+function conflicts(previous: TimelineClip[], clips: TimelineClip[]) {
+  const prior = new Map(previous.map((clip) => [clip.id, clip]))
+  return clips.some((clip) => {
+    if (clip.kind === 'text') return false
+    const old = prior.get(clip.id)
+    if (old && old.trackId === clip.trackId && old.start === clip.start && old.duration === clip.duration) return false
+    return clips.some((other) => other.id !== clip.id && other.trackId === clip.trackId &&
+      clip.start < clipEnd(other) - 1e-9 && other.start < clipEnd(clip) - 1e-9)
+  })
+}
+
+const collision = { statusMessage: 'Choose a free space on this track.' }
+
 function applyClipEdit(state: EditorState, clips: TimelineClip[]) {
   const end = timelineDuration(clips)
   return state.playhead >= end
@@ -232,8 +247,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   playhead: 0,
   playing: false,
   playbackRate: 1,
-  volume: 1,
-  muted: false,
+  ...readPreviewAudio(),
   pxPerSecond: 80,
   hydrated: false,
   busyLabel: null,
@@ -643,6 +657,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         })
         return changed ? next : clip
       })
+      if (conflicts(state.clips, clips)) return collision
       if (clips.every((clip, index) => clip === state.clips[index])) return state
       return {
         ...applyClipEdit(state, clips),
@@ -660,6 +675,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       const clips = state.clips.map((clip) =>
         clip.id === id ? { ...clip, start: Math.max(0, snapped) } : clip,
       )
+      if (conflicts(state.clips, clips)) return collision
       return applyClipEdit(state, clips)
     })
   },
@@ -671,6 +687,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         const nextStart = byId.get(clip.id)
         return nextStart === undefined ? clip : { ...clip, start: nextStart }
       })
+      if (conflicts(state.clips, clips)) return collision
       return applyClipEdit(state, clips)
     })
   },
@@ -718,6 +735,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
         }
       })
+      if (conflicts(state.clips, clips)) return collision
       return applyClipEdit(state, clips)
     })
   },
@@ -856,6 +874,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       id: createId('clip'),
       start: Math.max(0, snapTime(clip.start + offset)),
     }))
+    if (conflicts(clips, [...clips, ...pasted])) return set(collision)
     const pastedIds = pasted.map((clip) => clip.id)
     set((state) => ({
       past: appendHistory(state.past, cloneClips(state.clips)),
@@ -887,6 +906,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       id: createId('clip'),
       start: Math.max(0, snapTime(clip.start + offset)),
     }))
+    if (conflicts(clips, [...clips, ...duplicated])) return set(collision)
     const dupIds = duplicated.map((clip) => clip.id)
     set((state) => ({
       past: appendHistory(state.past, cloneClips(state.clips)),
@@ -1166,3 +1186,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   setExportProgress: (exportProgress) => set({ exportProgress }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
 }))
+
+useProjectStore.subscribe((state, previous) => {
+  if (state.volume !== previous.volume || state.muted !== previous.muted) savePreviewAudio(state)
+})
