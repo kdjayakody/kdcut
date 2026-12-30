@@ -23,7 +23,7 @@ export function UndoHistoryPanel({ open, onClose }: { open: boolean; onClose: ()
               className={`btn ${entry.current ? 'btn-primary' : ''}`}
               data-testid="undo-history-item"
               onClick={() => {
-                if (entry.index <= past.length) jumpHistory(entry.index)
+                jumpHistory(entry.index)
                 onClose()
               }}
             >
