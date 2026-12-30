@@ -1,3 +1,4 @@
+import { applyClipAnimation } from './clipAnim'
 import { clamp } from './time'
 import type { TimelineClip } from '../types'
 
@@ -108,8 +109,7 @@ export function evaluateClipProp(clip: TimelineClip, prop: KeyframeProp, playhea
 }
 
 export function resolvedClip(clip: TimelineClip, playhead: number): TimelineClip {
-  if (!clip.keyframes) return clip
-  return {
+  const keyed = !clip.keyframes ? clip : {
     ...clip,
     opacity: evaluateClipProp(clip, 'opacity', playhead),
     volume: evaluateClipProp(clip, 'volume', playhead),
@@ -118,6 +118,7 @@ export function resolvedClip(clip: TimelineClip, playhead: number): TimelineClip
     scale: evaluateClipProp(clip, 'scale', playhead),
     rotation: evaluateClipProp(clip, 'rotation', playhead),
   }
+  return applyClipAnimation(keyed, playhead)
 }
 
 function upsertAt(frames: Keyframe[], time: number, value: number, easing: KeyframeEasing): Keyframe[] {
