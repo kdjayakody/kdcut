@@ -2,6 +2,7 @@ import { stepPreviewRate } from './lib/playback'
 import { canDeleteFromButton } from './lib/shortcuts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
+import { ProjectHome } from './components/ProjectHome'
 import { RecoveryDialog } from './components/RecoveryDialog'
 import { Inspector } from './components/Inspector'
 import { MediaBin } from './components/MediaBin'
@@ -21,6 +22,7 @@ import { useProjectStore } from './store/projectStore'
 
 export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const [showHome, setShowHome] = useState(true)
   const [recoveryOffer, setRecoveryOffer] = useState<RecoveryEntry | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [undoHistoryOpen, setUndoHistoryOpen] = useState(false)
@@ -73,6 +75,34 @@ export default function App() {
   useEffect(() => {
     void loadEngineCore()
     void probeCodecSupport()
+  }, [])
+
+  useEffect(() => {
+    const importFiles = useProjectStore.getState().importFiles
+    window.launchQueue?.setConsumer((params) => {
+      void Promise.all(params.files.map((handle) => handle.getFile())).then((files) => {
+        setShowHome(false)
+        void importFiles(files)
+      })
+    })
+    const shared = new URLSearchParams(window.location.search).get('share-target')
+    if (shared && 'caches' in window) {
+      void caches.open('kdcut-share').then(async (cache) => {
+        const keys = await cache.keys()
+        const files: File[] = []
+        for (const request of keys) {
+          const response = await cache.match(request)
+          if (!response) continue
+          const blob = await response.blob()
+          files.push(new File([blob], request.url.split('/').pop() || 'shared', { type: blob.type }))
+          await cache.delete(request)
+        }
+        if (files.length > 0) {
+          setShowHome(false)
+          void importFiles(files)
+        }
+      })
+    }
   }, [])
 
   useLayoutEffect(() => {
@@ -286,9 +316,13 @@ export default function App() {
     )
   }
 
+  if (showHome) {
+    return <ProjectHome onOpen={() => setShowHome(false)} />
+  }
+
   return (
     <div className="app-shell" data-testid="app-shell" data-layout={layoutMode}>
-      <Header phone={phone} onShowHistory={() => setHistoryOpen(true)} onShowUndoHistory={() => setUndoHistoryOpen(true)} />
+      <Header phone={phone} onShowHistory={() => setHistoryOpen(true)} onShowUndoHistory={() => setUndoHistoryOpen(true)} onShowProjects={() => setShowHome(true)} />
       <div className="workspace">
         {phone ? null : <MediaBin searchRef={mediaSearchRef} />}
         <Preview />

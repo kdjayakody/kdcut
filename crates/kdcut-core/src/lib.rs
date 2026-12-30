@@ -3,6 +3,7 @@ pub mod keyframes;
 pub mod model;
 pub mod ops;
 pub mod ops_ext;
+pub mod otio;
 mod protocol;
 mod time;
 
@@ -48,6 +49,25 @@ pub fn query_js(state_json: &str, query: &str) -> String {
 #[wasm_bindgen(js_name = parse_snapshot)]
 pub fn parse_snapshot_js(json: &str) -> String {
     parse_snapshot_json(json)
+}
+
+#[wasm_bindgen(js_name = export_otio)]
+pub fn export_otio_js(snapshot_json: &str) -> String {
+    crate::otio::export_otio_json(snapshot_json)
+        .unwrap_or_else(|err| format!("{{\"error\":\"{err}\"}}"))
+}
+
+#[wasm_bindgen(js_name = import_otio)]
+pub fn import_otio_js(text: &str) -> String {
+    match crate::otio::import_otio_json(text) {
+        Ok(json) => json,
+        Err(err) => format!("{{\"error\":\"{err}\"}}"),
+    }
+}
+
+#[wasm_bindgen(js_name = export_edl)]
+pub fn export_edl_js(snapshot_json: &str) -> String {
+    crate::otio::export_edl_text(snapshot_json).unwrap_or_else(|err| format!("ERROR: {err}"))
 }
 
 #[cfg(test)]

@@ -413,6 +413,29 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
     case 'DeleteTransition':
       next.transitions = (next.transitions ?? []).filter((item) => item.id !== command.id)
       return succeed(next, inverse, 'Removed transition')
+    case 'ReplaceClipMedia': {
+      if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
+      const clip = next.clips.find((item) => item.id === command.clipId)
+      if (!clip) return fail('Clip not found')
+      if (clip.kind === 'text' || clip.kind === 'generated') return fail('This clip has no media to replace')
+      let duration = clip.duration
+      let trimOut = clip.trimOut
+      let message = 'Replaced clip media'
+      if (command.kind !== 'image' && command.sourceDuration != null && Number.isFinite(command.sourceDuration)) {
+        const speed = clipSpeed(clip)
+        const available = Math.max(0, (command.sourceDuration - clip.trimIn) / speed)
+        if (available + 1e-9 < clip.duration) {
+          if (available < MIN_CLIP_DURATION) return fail('The new media is shorter than this clip')
+          duration = available
+          trimOut = clip.trimIn + available * speed
+          message = 'Replaced media and shortened the clip to fit the new source'
+        }
+      }
+      next.clips = next.clips.map((item) => item.id === command.clipId
+        ? { ...item, assetId: command.assetId, name: command.name, kind: command.kind, duration, trimOut }
+        : item)
+      return succeed(next, inverse, message)
+    }
     default:
       return fail('Unknown command')
   }

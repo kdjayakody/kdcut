@@ -10,7 +10,7 @@ import { rememberStabilizePath } from './clipVisualFx'
 import { syncByAudio } from './audioSync'
 import { trackRegionOverFrames, type TrackRegion } from './motionTrack'
 import { encodeStereoWav, isolateVocals, type VocalStemKind } from './vocalIsolate'
-import { saveMediaBlob, loadMediaBlob } from './idb'
+import { saveMediaBlob, loadMediaBlob } from './mediaStore'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip, TimelineMarker, Track } from '../types'
 

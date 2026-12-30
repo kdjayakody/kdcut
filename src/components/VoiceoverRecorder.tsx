@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { saveMediaBlob } from '../lib/idb'
+import { saveMediaBlob } from '../lib/mediaStore'
 import { createId } from '../lib/ids'
 import { pickVoiceoverMimeType, requestMicrophone, VOICEOVER_COUNTDOWN_SECONDS, voiceoverFileName } from '../lib/voiceover'
 import { useProjectStore } from '../store/projectStore'

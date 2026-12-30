@@ -1,9 +1,12 @@
 import { createId } from './ids'
-import { saveMediaBlob } from './idb'
+import { saveMediaBlob } from './mediaStore'
 import { readWebmDurationSeconds, resolveHtmlMediaDuration } from './mediaDuration'
 import { detectKind } from './mime'
 import { chooseDecodePath, unsupportedMediaMessage } from './codecSupport'
 import { demuxMedia } from './demux/demuxMedia'
+import { decodeHeicToPng, looksLikeHeic } from './heicDecode'
+import { rasterizeOrientedImage, readExifOrientation } from './exifOrientation'
+import { estimateVideoFrameRate, probeMediaBlob } from './mediaProbe'
 import { DEFAULT_IMAGE_DURATION, type MediaAsset, type MediaKind } from '../types'
 
 function waitForEvent(
@@ -98,19 +101,42 @@ async function probeImage(url: string): Promise<{ width: number; height: number 
 }
 
 export async function importMediaFile(file: File): Promise<MediaAsset> {
-  const kind = detectKind(file)
+  const header = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  const heic = looksLikeHeic(file.name, file.type, header)
+  const kind = heic ? 'image' : detectKind(file)
   if (!kind) {
     throw new Error(`Unsupported file type: ${file.name}`)
   }
 
-  const objectUrl = URL.createObjectURL(file)
+  let source: Blob = file
+  let mimeType = file.type || fallbackMime(kind)
+  let objectUrl = URL.createObjectURL(source)
   const id = createId('asset')
   let duration = DEFAULT_IMAGE_DURATION
   let width: number | undefined
   let height: number | undefined
   let channelCount: number | undefined
+  let sampleRate: number | undefined
+  let frameRate: number | undefined
+  let frameRateApprox: boolean | undefined
+  let videoCodec: string | undefined
+  let audioCodec: string | undefined
 
   try {
+    if (heic) {
+      try {
+        const decoded = await decodeHeicToPng(file)
+        URL.revokeObjectURL(objectUrl)
+        source = decoded.blob
+        mimeType = 'image/png'
+        objectUrl = URL.createObjectURL(source)
+        width = decoded.width
+        height = decoded.height
+      } catch {
+        throw new Error(`Could not decode HEIC photo: ${file.name}`)
+      }
+    }
+
     if (kind === 'video' || kind === 'audio') {
       try {
         const demuxed = demuxMedia(await file.arrayBuffer(), file.type)
@@ -137,21 +163,46 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
     } else if (kind === 'audio') {
       const meta = await probeAudio(objectUrl, file)
       duration = Math.max(meta.duration, 0.1)
-    } else {
-      const meta = await probeImage(objectUrl)
-      width = meta.width
-      height = meta.height
+    } else if (!heic) {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const orientation = readExifOrientation(bytes)
+      if (orientation !== 1) {
+        const oriented = await rasterizeOrientedImage(file, orientation)
+        URL.revokeObjectURL(objectUrl)
+        source = oriented.blob
+        mimeType = oriented.blob.type || 'image/jpeg'
+        objectUrl = URL.createObjectURL(source)
+        width = oriented.width
+        height = oriented.height
+      } else {
+        const meta = await probeImage(objectUrl)
+        width = meta.width
+        height = meta.height
+      }
     }
 
     if (kind !== 'image') {
-      channelCount = await probeChannelCount(file)
+      const probed = await probeMediaBlob(file, file.type || mimeType)
+      channelCount = probed.channelCount ?? (await probeChannelCount(file))
+      sampleRate = probed.sampleRate
+      videoCodec = probed.videoCodec
+      audioCodec = probed.audioCodec
+      frameRate = probed.frameRate
+      frameRateApprox = probed.frameRateApprox
+      if (kind === 'video' && frameRate === undefined) {
+        const estimated = await estimateVideoFrameRate(objectUrl)
+        if (estimated) {
+          frameRate = estimated
+          frameRateApprox = true
+        }
+      }
     }
 
     await saveMediaBlob({
       id,
-      blob: file,
+      blob: source,
       name: file.name,
-      mimeType: file.type || fallbackMime(kind),
+      mimeType,
     })
   } catch (error) {
     URL.revokeObjectURL(objectUrl)
@@ -162,13 +213,18 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
     id,
     name: file.name,
     kind,
-    mimeType: file.type || fallbackMime(kind),
+    mimeType,
     duration,
     width,
     height,
     channelCount,
+    sampleRate,
+    frameRate,
+    frameRateApprox,
+    videoCodec,
+    audioCodec,
     objectUrl,
-    size: file.size,
+    size: source.size,
   }
 }
 

@@ -113,6 +113,16 @@ export async function deleteRecoveryRecord(id: string): Promise<void> {
   })
 }
 
+export async function listMediaBlobs(): Promise<StoredMedia[]> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readonly')
+    const request = tx.objectStore(MEDIA_STORE).getAll()
+    request.onsuccess = () => resolve((request.result as StoredMedia[]) ?? [])
+    request.onerror = () => reject(request.error ?? new Error('Failed to list media'))
+  })
+}
+
 export async function clearMediaBlobs(): Promise<void> {
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {

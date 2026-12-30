@@ -8,6 +8,11 @@ export type TrackKind = 'video' | 'text' | 'audio'
 export type FitMode = 'fit' | 'fill'
 export type { ClipKeyframes, TimelineTransition, VoiceEffectSettings }
 
+export interface MediaFolder {
+  id: string
+  name: string
+}
+
 export interface MediaAsset {
   id: string
   name: string
@@ -17,6 +22,15 @@ export interface MediaAsset {
   width?: number
   height?: number
   channelCount?: number
+  sampleRate?: number
+  frameRate?: number
+  /** True when frameRate was estimated rather than read from the container. */
+  frameRateApprox?: boolean
+  videoCodec?: string
+  audioCodec?: string
+  folderId?: string
+  /** True when the stored blob could not be loaded. */
+  offline?: boolean
   objectUrl: string
   size: number
 }
@@ -131,6 +145,7 @@ export interface ProjectSnapshot {
   tracks: Track[]
   markers?: TimelineMarker[]
   transitions?: TimelineTransition[]
+  folders?: MediaFolder[]
   pxPerSecond?: number
   zoomMode?: 'fit' | 'manual'
   timelineScrollLeft?: number

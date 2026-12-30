@@ -2,7 +2,7 @@ import { connectChannelMode, createLimiter, type ChannelMode } from '../lib/audi
 import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR, effectKey } from '../lib/audioEffects'
 import { emptyMeter, meterFromChannels, type MeterReading } from '../lib/meters'
 import { composeTimelineFrame, type ComposeOptions, type FrameSource } from '../lib/composeFrame'
-import { loadMediaBlob } from '../lib/idb'
+import { loadMediaBlob } from '../lib/mediaStore'
 import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../lib/reverseAudio'
 import { clipPreservePitch, clipSpeed } from '../lib/clipSpeed'
 import { timeStretchBuffer } from '../lib/timeStretch'

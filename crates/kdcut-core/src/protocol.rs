@@ -13,9 +13,9 @@ use crate::ops::{
 use crate::ops_ext::{
     add_track, any_locked, append_clip, clear_in_out, clip_locked, close_gap, detach_audio,
     insert_clip, link_clips, normalize_frames, overwrite_clip, paste_attributes, remove_track,
-    reorder_tracks, reset_clip_transform, restore_audio, reverse_clip, ripple_delete, ripple_trim,
-    roll_trim, set_clip_transform, set_frame_rate, set_in_out, slide_clip, slip_clip, unlink_clips,
-    update_track,
+    reorder_tracks, replace_clip_media, reset_clip_transform, restore_audio, reverse_clip,
+    ripple_delete, ripple_trim, roll_trim, set_clip_transform, set_frame_rate, set_in_out,
+    slide_clip, slip_clip, unlink_clips, update_track,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -885,6 +885,27 @@ fn apply_command(
             let mut next = state.clone();
             next.transitions.retain(|item| item.id != id);
             Ok((next, inverse, Some("Removed transition".into())))
+        }
+        "ReplaceClipMedia" => {
+            let clip_id = string_field(payload, "clipId")?;
+            let asset_id = string_field(payload, "assetId")?;
+            let name = string_field(payload, "name")?;
+            let kind: crate::model::ClipKind = serde_json::from_value(
+                payload
+                    .get("kind")
+                    .cloned()
+                    .ok_or_else(|| "Missing kind".to_string())?,
+            )
+            .map_err(|err| format!("Invalid kind: {err}"))?;
+            let source_duration = payload.get("sourceDuration").and_then(Value::as_f64);
+            let (next, message) =
+                replace_clip_media(state, &clip_id, &asset_id, &name, kind, source_duration)
+                    .map_err(|err| err.message)?;
+            Ok((
+                next,
+                inverse,
+                message.or(Some("Replaced clip media".into())),
+            ))
         }
         other => Err(format!("Unknown command '{other}'")),
     }

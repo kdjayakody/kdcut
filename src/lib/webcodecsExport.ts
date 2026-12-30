@@ -5,7 +5,7 @@ import { DecodeScheduler } from './decodeScheduler'
 import { canUseWebCodecsExport, listExportFormats, type ExportContainer } from './codecSupport'
 import { muxMp4, type Mp4AudioSample, type Mp4VideoSample } from './mux/mp4Muxer'
 import { muxWebm, type MuxedAudioPacket, type MuxedFrame } from './webmMuxer'
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
 export interface WebCodecsExportOptions {
@@ -36,7 +36,9 @@ async function loadImageSource(asset: MediaAsset): Promise<FrameSource | null> {
   try {
     const stored = await loadMediaBlob(asset.id)
     const blob = stored?.blob ?? await fetch(asset.objectUrl).then((response) => response.blob())
-    if (blob && typeof createImageBitmap === 'function') return await createImageBitmap(blob)
+    if (blob && typeof createImageBitmap === 'function') {
+      return await createImageBitmap(blob, { imageOrientation: 'from-image' })
+    }
   } catch {
     return null
   }

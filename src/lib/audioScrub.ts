@@ -1,4 +1,4 @@
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
 import type { MediaAsset, TimelineClip } from '../types'
 
 const STORAGE_KEY = 'kdcut.audioScrub'

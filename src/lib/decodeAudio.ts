@@ -1,4 +1,4 @@
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
 import type { MediaAsset } from '../types'
 
 export async function decodeAssetChannels(asset: MediaAsset): Promise<{ left: Float32Array; right: Float32Array; sampleRate: number } | null> {

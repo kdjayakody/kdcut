@@ -91,6 +91,20 @@ describe('buildMediaInfo', () => {
     expect(image.map((row) => row.label)).not.toContain('Audio codec')
   })
 
+  it('shows stored codec, frame rate and sample rate', () => {
+    const rows = buildMediaInfo({
+      ...base,
+      frameRate: 30,
+      videoCodec: 'H.264',
+      audioCodec: 'AAC',
+      sampleRate: 48000,
+      channelCount: 2,
+    })
+    expect(rows.find((row) => row.label === 'Frame rate')?.value).toBe('30 fps')
+    expect(rows.find((row) => row.label === 'Video codec')?.value).toBe('H.264')
+    expect(rows.find((row) => row.label === 'Audio codec')?.value).toBe('AAC')
+  })
+
   it('marks every unreadable field as unknown', () => {
     const rows = buildMediaInfo({
       ...base,

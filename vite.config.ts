@@ -23,6 +23,24 @@ export default defineConfig({
         display: 'standalone',
         start_url: './',
         scope: './',
+        file_handlers: [
+          {
+            action: './',
+            accept: {
+              'video/*': ['.mp4', '.webm', '.mov'],
+              'audio/*': ['.mp3', '.wav', '.ogg', '.m4a'],
+              'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.heic', '.heif'],
+            },
+          },
+        ],
+        share_target: {
+          action: './share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            files: [{ name: 'media', accept: ['video/*', 'audio/*', 'image/*'] }],
+          },
+        },
         icons: [
           {
             src: 'pwa-192.png',
@@ -45,6 +63,7 @@ export default defineConfig({
       workbox: {
         cacheId: 'kdcut',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,webmanifest,woff2,webm}'],
+        importScripts: ['share-target-sw.js'],
       },
     }),
   ],
