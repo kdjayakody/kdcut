@@ -12,11 +12,14 @@ export function ClipContextMenu({
   y,
   actions,
   onClose,
+  openedAt,
 }: {
   x: number
   y: number
   actions: ClipMenuAction[]
   onClose: () => void
+  /** Timestamp of a touch long-press that opened the menu; the release click is ignored. */
+  openedAt?: number
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -76,6 +79,7 @@ export function ClipContextMenu({
           className="btn btn-quiet"
           disabled={action.disabled}
           onClick={() => {
+            if (openedAt !== undefined && performance.now() - openedAt < 700) return
             action.onSelect()
             onClose()
           }}

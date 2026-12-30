@@ -318,7 +318,7 @@ export default function App() {
             aria-label="Properties"
             tabIndex={-1}
           >
-            <Inspector onClose={() => setMobileSheet(null)} />
+            <Inspector onClose={() => setMobileSheet(null)} onShowUndoHistory={() => setUndoHistoryOpen(true)} />
           </div>
           <nav className="mobile-dock" data-testid="mobile-dock" aria-label="Editor panels">
             <button
