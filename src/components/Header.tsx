@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { exportAudioOnly, type AudioExportFormat } from '../lib/exportAudioOnly'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
-import { QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
+import { defaultExportFileName, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
 import { extensionForMime, pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
@@ -138,6 +139,41 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     }
   }
 
+  const onExportAudio = async (format: AudioExportFormat) => {
+    setExportMenuOpen(false)
+    if (clips.length === 0) {
+      setStatusMessage('Add clips to the timeline before exporting audio.')
+      return
+    }
+    setPlaying(false)
+    setBusyLabel('Exporting audio locally…')
+    setExportProgress(0)
+    try {
+      const rangeStart = inPoint ?? 0
+      const rangeEnd = outPoint ?? duration()
+      const result = await exportAudioOnly({
+        clips,
+        assets,
+        tracks,
+        duration: Math.max(0.1, rangeEnd - rangeStart),
+        startTime: rangeStart,
+        volume,
+        muted,
+        format,
+        fileName: defaultExportFileName(projectName),
+        onProgress: setExportProgress,
+      })
+      downloadBlob(result.blob, result.filename)
+      setStatusMessage(`Exported ${result.filename}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Audio export failed'
+      setStatusMessage(message)
+    } finally {
+      setBusyLabel(null)
+      setExportProgress(null)
+    }
+  }
+
   const onExportFrame = async (format: FrameFormat) => {
     setExportMenuOpen(false)
     if (clips.length === 0) {
@@ -263,6 +299,30 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
                 <span className="export-menu-title">Export video</span>
                 <span className="export-menu-hint">
                   Full timeline as WebM or MP4. Track mute and solo match preview.
+                </span>
+              </button>
+              <button
+                type="button"
+                className="export-menu-item"
+                role="menuitem"
+                data-testid="export-audio-wav-option"
+                onClick={() => void onExportAudio('wav')}
+              >
+                <span className="export-menu-title">Export audio WAV</span>
+                <span className="export-menu-hint">
+                  Mixed timeline soundtrack with clip volumes and muted tracks.
+                </span>
+              </button>
+              <button
+                type="button"
+                className="export-menu-item"
+                role="menuitem"
+                data-testid="export-audio-compressed-option"
+                onClick={() => void onExportAudio('compressed')}
+              >
+                <span className="export-menu-title">Export compressed audio</span>
+                <span className="export-menu-hint">
+                  Opus, M4A or MP3 when this browser can encode it. Otherwise WAV.
                 </span>
               </button>
               <div className="export-menu-divider" role="separator" />
