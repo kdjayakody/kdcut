@@ -19,6 +19,8 @@ export interface MediaAsset {
   channelCount?: number
   objectUrl: string
   size: number
+  /** Colour label of the imported file in the Media Bin (#242). */
+  labelColor?: string
 }
 
 export interface Track {
@@ -115,6 +117,18 @@ export interface TimelineClip {
   stabilizeCache?: string
   multicamGroupId?: string
   multicamAngle?: number
+  /** Mirror the picture left-to-right around the clip centre (#251). */
+  flipH?: boolean
+  /** Mirror the picture top-to-bottom around the clip centre (#251). */
+  flipV?: boolean
+  /** Brightness offset, −1 to 1. 0 leaves the picture unchanged (#8). */
+  brightness?: number
+  /** Contrast multiplier, 0 to 2. 1 leaves the picture unchanged (#8). */
+  contrast?: number
+  /** Saturation multiplier, 0 to 2. 1 leaves the picture unchanged (#8). */
+  saturation?: number
+  /** Grayscale mix, 0 to 1. 0 leaves the picture unchanged (#8). */
+  grayscale?: number
 }
 
 export const PROJECT_FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const
@@ -153,6 +167,8 @@ export const ASPECT_PRESETS: AspectPreset[] = [
   { id: '16:9-1080', label: '16:9 (1920×1080)', shortLabel: '16:9 1080p', width: 1920, height: 1080 },
   { id: '9:16', label: '9:16 Reels / Shorts (1080×1920)', shortLabel: '9:16', width: 1080, height: 1920 },
   { id: '1:1', label: '1:1 Square (1080×1080)', shortLabel: '1:1', width: 1080, height: 1080 },
+  { id: '4:5', label: '4:5 Portrait (1080×1350)', shortLabel: '4:5', width: 1080, height: 1350 },
+  { id: '21:9', label: '21:9 Ultrawide (2560×1080)', shortLabel: '21:9', width: 2560, height: 1080 },
 ]
 
 export const PROJECT_WIDTH = 1280

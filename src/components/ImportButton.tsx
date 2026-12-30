@@ -18,7 +18,7 @@ export function ImportButton({ className, children }: { className: string; child
         id={inputId}
         name="import-files"
         type="file"
-        accept={ACCEPT_MEDIA}
+        accept={`${ACCEPT_MEDIA},.srt,text/plain`}
         multiple
         disabled={busy}
         hidden

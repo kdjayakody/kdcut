@@ -88,7 +88,7 @@ describe('the saved view', () => {
   })
 
   it('comes back as it was saved', () => {
-    const view = { query: 'sun', sort: 'name', kind: 'image' } as const
+    const view = { query: 'sun', sort: 'name', kind: 'image', usage: 'all', label: 'all' } as const
     saveBinView(view)
     expect(loadBinView()).toEqual(view)
   })

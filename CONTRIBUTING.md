@@ -56,6 +56,13 @@ cargo install wasm-pack --locked
 
 If you are unsure where a change belongs, open a draft PR and ask.
 
+## Check offline behaviour
+
+1. Run `npm run build` and `npm run preview`.
+2. Open the preview URL once while online so the service worker can install.
+3. In DevTools, open Application → Service Workers and enable Offline.
+4. Reload the page. The editor and its `.wasm` files should load from the cache.
+
 ## Code of conduct
 
 Please follow [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).

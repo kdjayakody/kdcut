@@ -1,5 +1,6 @@
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 import { clampFades, supportsVisualFade } from './fade'
+import { clipLabelFor } from './labels'
 import { loadMediaBlob } from './idb'
 import type { MediaAsset, ProjectSnapshot, TimelineClip, TimelineMarker, Track } from '../types'
 
@@ -79,7 +80,16 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
         : parsed.timelineScrollLeft
       parsed.timelineScrollLeft = Number.isFinite(left) && left >= 0 ? left : undefined
     }
+    for (const asset of parsed.assets) {
+      if (asset.labelColor !== undefined && !clipLabelFor(asset.labelColor)) delete asset.labelColor
+    }
     for (const clip of parsed.clips) {
+      if (clip.flipH !== undefined) clip.flipH = Boolean(clip.flipH)
+      if (clip.flipV !== undefined) clip.flipV = Boolean(clip.flipV)
+      if (clip.brightness !== undefined && !Number.isFinite(clip.brightness)) delete clip.brightness
+      if (clip.contrast !== undefined && !Number.isFinite(clip.contrast)) delete clip.contrast
+      if (clip.saturation !== undefined && !Number.isFinite(clip.saturation)) delete clip.saturation
+      if (clip.grayscale !== undefined && !Number.isFinite(clip.grayscale)) delete clip.grayscale
       const start = typeof clip.start === 'string' ? Number(clip.start) : clip.start
       clip.start = Number.isFinite(start) && start >= 0 ? start : 0
       const volume = typeof clip.volume === 'string' ? Number(clip.volume) : clip.volume

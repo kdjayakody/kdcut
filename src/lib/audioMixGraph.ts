@@ -1,5 +1,6 @@
 import { evaluateClipProp } from './keyframes'
 import { clipIsAudible } from './audioMix'
+import { fadeGain } from './fade'
 import { activeTransitionAt, transitionAudioGains } from './transitions'
 import type { TimelineClip, TimelineTransition, Track } from '../types'
 
@@ -48,7 +49,7 @@ export function clipMixGain(
   if (muted || (tracks.length > 0 && !clipIsAudible(clip, tracks))) return 0
   const fade = transitionGainForClip(clip, clips, transitions, playhead)
   if (fade <= 0) return 0
-  return Math.max(0, masterVolume * evaluateClipProp(clip, 'volume', playhead) * fade)
+  return Math.max(0, masterVolume * evaluateClipProp(clip, 'volume', playhead) * fade * fadeGain(clip, playhead))
 }
 
 export function duckingGain(options: {

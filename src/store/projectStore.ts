@@ -20,6 +20,12 @@ import { normalizeClipTimes, normalizeFrameRate, snapToFrame } from '../lib/fram
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
+import { loadDefaultImageDuration } from '../lib/imageDuration'
+import { parseSrt } from '../lib/srt'
+import { clipsUsingAsset, unusedAssets } from '../lib/assetUsage'
+import { clipLabelFor } from '../lib/labels'
+import { forgetThumbnail } from '../lib/thumbnails'
+import { validateCanvasSize } from '../lib/canvasSize'
 import { applyEngineCommand, queryEngine } from '../engine/core'
 import { pruneTransitions } from '../lib/transitions'
 import type { TimelineTransition } from '../types'
@@ -28,7 +34,6 @@ import { mediaRuntime } from '../engine/runtime'
 import {
   DEFAULT_FRAME_RATE,
   DEFAULT_FREEZE_DURATION,
-  DEFAULT_IMAGE_DURATION,
   MIN_CLIP_DURATION,
   PROJECT_HEIGHT,
   PROJECT_WIDTH,
@@ -245,8 +250,14 @@ interface EditorState {
   jumpToPrevMarker: () => void
   jumpToNextMarker: () => void
   jumpToEditPoint: (direction: 1 | -1) => void
-  importFiles: (files: FileList | File[]) => Promise<void>
+  importFiles: (files: FileList | File[], options?: { placeAtPlayhead?: boolean; skipped?: string[] }) => Promise<void>
   addAssetToTimeline: (assetId: string) => void
+  placeAssetAtTime: (assetId: string, time: number, trackId?: string) => void
+  setAssetLabelColor: (assetId: string, hex: string | null) => void
+  removeAsset: (assetId: string, removeClips: boolean) => Promise<void>
+  removeUnusedAssets: () => Promise<void>
+  selectAssetClips: (assetId: string) => void
+  importSrtText: (source: string, name?: string) => void
   addTextOverlay: () => void
   updateClip: (id: string, patch: Partial<TimelineClip>, session?: symbol) => void
   moveClip: (id: string, start: number) => void
@@ -532,6 +543,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   setCanvasSize: (width, height) => {
     const state = get()
     if (state.width === width && state.height === height) return
+    const invalid = validateCanvasSize(width, height)
+    if (invalid) {
+      set({ statusMessage: invalid })
+      return
+    }
     set({
       width, height,
       past: appendHistory(state.past, { width: state.width, height: state.height }),
@@ -689,27 +705,38 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
 
-  importFiles: async (files) => {
+  importFiles: async (files, options) => {
     if (get().busyLabel) return
     const list = Array.from(files)
     if (list.length === 0) return
     set({ busyLabel: 'Importing media…', statusMessage: null })
     const imported: MediaAsset[] = []
+    const captions: string[] = []
     try {
       for (const file of list) {
+        if (file.name.toLowerCase().endsWith('.srt')) {
+          captions.push(await file.text())
+          continue
+        }
         imported.push(await importMediaFile(file))
       }
       set((state) => ({ assets: [...state.assets, ...imported] }))
       for (const asset of imported) {
-        get().addAssetToTimeline(asset.id)
+        if (options?.placeAtPlayhead) get().placeAssetAtTime(asset.id, get().playhead)
+        else get().addAssetToTimeline(asset.id)
       }
+      for (const source of captions) get().importSrtText(source)
       // Importing also adds each file to the timeline, and the message says so:
       // the new clip is easy to miss in the Media Bin (#315).
       const count = imported.length
+      const skipped = options?.skipped?.length ? ` Skipped ${options.skipped.length} unsupported file${options.skipped.length === 1 ? '' : 's'}.` : ''
+      const captionNote = captions.length ? ` Added ${captions.length} caption file${captions.length === 1 ? '' : 's'}.` : ''
       set({
-        statusMessage: count === 1
+        statusMessage: (count === 1
           ? 'Imported 1 file and added it to the timeline'
-          : `Imported ${count} files and added them to the timeline`,
+          : count === 0 && captions.length > 0
+            ? 'Imported captions'
+            : `Imported ${count} files and added them to the timeline`) + captionNote + skipped,
       })
     } catch (error) {
       for (const asset of imported) {
@@ -733,7 +760,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       ? selected.id
       : fallback
     const start = nextStartOnTrack(get().clips, trackId)
-    const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : asset.duration
+    const duration = asset.kind === 'image' ? loadDefaultImageDuration() : asset.duration
     const clip: TimelineClip = {
       id: createId('clip'),
       trackId,
@@ -746,6 +773,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       trimOut: duration,
       volume: 1,
       opacity: 1,
+      ...(asset.labelColor ? { labelColor: asset.labelColor } : {}),
     }
     const added = applyEngineCommand(engineState(get()), { v: 1, type: 'AddClip', clip })
     if (!added.ok) return
@@ -756,6 +784,156 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       selectedClipId: clip.id,
       selectedClipIds: [clip.id],
       selectedMarkerId: null,
+    }))
+    get().persist()
+  },
+
+  placeAssetAtTime: (assetId, time, trackId) => {
+    const asset = get().assets.find((item) => item.id === assetId)
+    if (!asset) return
+    const requested = trackId ? get().tracks.find((track) => track.id === trackId) : undefined
+    const compatible = requested && ((asset.kind === 'audio' && requested.kind === 'audio') || (asset.kind !== 'audio' && requested.kind === 'video'))
+    const fallback = asset.kind === 'audio' ? AUDIO_TRACK_ID : VIDEO_TRACK_ID
+    const targetTrack = compatible ? requested!.id : fallback
+    const duration = asset.kind === 'image' ? loadDefaultImageDuration() : asset.duration
+    const start = Math.max(0, snapToFrame(time, get().frameRate))
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId: targetTrack,
+      assetId: asset.id,
+      kind: asset.kind,
+      name: asset.name,
+      start,
+      duration,
+      trimIn: 0,
+      trimOut: duration,
+      volume: 1,
+      opacity: 1,
+      ...(asset.labelColor ? { labelColor: asset.labelColor } : {}),
+    }
+    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'AddClip', clip })
+    if (!added.ok) {
+      set({ statusMessage: added.error })
+      return
+    }
+    set((state) => ({
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
+      clips: added.timeline.clips,
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+      selectedMarkerId: null,
+      statusMessage: compatible || !requested
+        ? `Added ${asset.name} at the drop position`
+        : `Added ${asset.name} on the ${asset.kind === 'audio' ? 'audio' : 'video'} track`,
+    }))
+    get().persist()
+  },
+
+  setAssetLabelColor: (assetId, hex) => {
+    const color = hex && clipLabelFor(hex) ? hex : null
+    set((state) => ({
+      assets: state.assets.map((asset) => {
+        if (asset.id !== assetId) return asset
+        if (!color) {
+          const { labelColor: _cleared, ...rest } = asset
+          return rest
+        }
+        return { ...asset, labelColor: color }
+      }),
+    }))
+    get().persist()
+  },
+
+  selectAssetClips: (assetId) => {
+    const ids = clipsUsingAsset(get().clips, assetId).map((clip) => clip.id)
+    if (ids.length === 0) {
+      set({ statusMessage: 'That file is not on the timeline' })
+      return
+    }
+    set({ selectedClipIds: ids, selectedClipId: ids[0], selectedMarkerId: null })
+  },
+
+  removeAsset: async (assetId, removeClips) => {
+    const asset = get().assets.find((item) => item.id === assetId)
+    if (!asset) return
+    const used = clipsUsingAsset(get().clips, assetId)
+    if (used.length > 0 && !removeClips) {
+      set({ statusMessage: 'That file is still used on the timeline' })
+      return
+    }
+    if (removeClips && used.length > 0) {
+      const deleted = applyEngineCommand(engineState(get()), { v: 1, type: 'DeleteClips', ids: used.map((clip) => clip.id) })
+      if (deleted.ok) {
+        set((state) => ({
+          past: appendHistory(state.past, cloneClips(state.clips)),
+          future: [],
+          clips: deleted.timeline.clips,
+        }))
+      }
+    }
+    URL.revokeObjectURL(asset.objectUrl)
+    forgetThumbnail(asset.id)
+    await deleteMediaBlob(asset.id).catch(() => undefined)
+    set((state) => ({
+      assets: state.assets.filter((item) => item.id !== assetId),
+      statusMessage: `Removed ${asset.name}`,
+    }))
+    get().persist()
+  },
+
+  removeUnusedAssets: async () => {
+    const unused = unusedAssets(get().assets, get().clips)
+    for (const asset of unused) {
+      URL.revokeObjectURL(asset.objectUrl)
+      forgetThumbnail(asset.id)
+      await deleteMediaBlob(asset.id).catch(() => undefined)
+    }
+    set((state) => ({
+      assets: state.assets.filter((asset) => unused.every((item) => item.id !== asset.id)),
+      statusMessage: unused.length === 0 ? 'No unused media to remove' : `Removed ${unused.length} unused file${unused.length === 1 ? '' : 's'}`,
+    }))
+    get().persist()
+  },
+
+  importSrtText: (source, name = 'Captions') => {
+    const cues = parseSrt(source)
+    if (cues.length === 0) {
+      set({ statusMessage: 'No captions found in that file' })
+      return
+    }
+    let clips = get().clips
+    const created: string[] = []
+    for (const cue of cues) {
+      const clip: TimelineClip = {
+        id: createId('clip'),
+        trackId: TEXT_TRACK_ID,
+        kind: 'text',
+        name,
+        start: cue.start,
+        duration: Math.max(MIN_CLIP_DURATION, cue.end - cue.start),
+        trimIn: 0,
+        trimOut: Math.max(MIN_CLIP_DURATION, cue.end - cue.start),
+        volume: 1,
+        opacity: 1,
+        text: cue.text,
+        fontSize: 42,
+        color: '#ffffff',
+        x: 0.5,
+        y: 0.88,
+      }
+      const added = applyEngineCommand({ ...engineState(get()), clips }, { v: 1, type: 'AddClip', clip })
+      if (!added.ok) continue
+      clips = added.timeline.clips
+      created.push(clip.id)
+    }
+    set((state) => ({
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
+      clips,
+      selectedClipId: created[0] ?? state.selectedClipId,
+      selectedClipIds: created,
+      statusMessage: `Added ${created.length} caption${created.length === 1 ? '' : 's'}`,
     }))
     get().persist()
   },
@@ -1440,7 +1618,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       : asset.kind === 'audio' ? AUDIO_TRACK_ID : VIDEO_TRACK_ID
     const sourceIn = get().sourceAssetId === assetId ? get().sourceIn : 0
     const sourceOut = get().sourceAssetId === assetId && get().sourceOut != null ? get().sourceOut! : asset.duration
-    const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : Math.max(MIN_CLIP_DURATION, sourceOut - sourceIn)
+    const duration = asset.kind === 'image' ? loadDefaultImageDuration() : Math.max(MIN_CLIP_DURATION, sourceOut - sourceIn)
     const clip: TimelineClip = {
       id: createId('clip'),
       trackId,
@@ -1453,6 +1631,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       trimOut: asset.kind === 'image' ? duration : sourceIn + duration,
       volume: 1,
       opacity: 1,
+      ...(asset.labelColor ? { labelColor: asset.labelColor } : {}),
     }
     const command = mode === 'insert'
       ? { v: 1 as const, type: 'InsertClip' as const, clip, newClipIds: [createId('clip')] }

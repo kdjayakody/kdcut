@@ -1,3 +1,4 @@
+import { applyColorFilterToPixels, clipColorFilter, colorFilterActive } from './colorFilters'
 import { drawDemoFrame } from './demo'
 import { effectiveOpacity } from './fade'
 import { resolvedClip } from './keyframes'
@@ -47,7 +48,23 @@ function drawTransformed(
   ctx.save()
   ctx.translate(cx + stabilize.dx, cy + stabilize.dy)
   ctx.rotate(rotation)
-  ctx.scale(scale * stabilize.scale, scale * stabilize.scale)
+  ctx.scale(scale * stabilize.scale * (clip.flipH ? -1 : 1), scale * stabilize.scale * (clip.flipV ? -1 : 1))
+  const filter = clipColorFilter(clip)
+  if (colorFilterActive(filter) && typeof OffscreenCanvas !== 'undefined') {
+    const dw = Math.max(1, Math.round(rect.w))
+    const dh = Math.max(1, Math.round(rect.h))
+    const buffer = new OffscreenCanvas(dw, dh)
+    const paint = buffer.getContext('2d')
+    if (paint) {
+      paint.drawImage(source, sx, sy, sw, sh, 0, 0, dw, dh)
+      const pixels = paint.getImageData(0, 0, dw, dh)
+      applyColorFilterToPixels(pixels.data, filter)
+      paint.putImageData(pixels, 0, 0)
+      ctx.drawImage(buffer, rect.x - width / 2, rect.y - height / 2, rect.w, rect.h)
+      ctx.restore()
+      return
+    }
+  }
   ctx.drawImage(source, sx, sy, sw, sh, rect.x - width / 2, rect.y - height / 2, rect.w, rect.h)
   ctx.restore()
 }

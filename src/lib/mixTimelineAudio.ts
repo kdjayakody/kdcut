@@ -7,6 +7,7 @@ import { reverseAudioBuffer, reversedBufferOffset } from './reverseAudio'
 import { processVoiceChannels, reduceNoiseChannel, voiceActive, clampVoice } from './audioDsp'
 import { applyGain, loudnessGain, measureLufs } from './loudness'
 import { duckingGain, panGains, trackGain, trackPan, transitionGainForClip } from './audioMixGraph'
+import { fadeGain } from './fade'
 import { evaluateClipProp } from './keyframes'
 import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
@@ -64,7 +65,7 @@ function scheduleClipGain(
   const steps = Math.max(2, Math.ceil((mixEnd - mixStart) * 40))
   for (let i = 0; i <= steps; i += 1) {
     const t = mixStart + ((mixEnd - mixStart) * i) / steps
-    const value = master * evaluateClipProp(clip, 'volume', t) * transitionGainForClip(clip, clips, transitions, t)
+    const value = master * evaluateClipProp(clip, 'volume', t) * transitionGainForClip(clip, clips, transitions, t) * fadeGain(clip, t)
     const when = Math.max(0, t - startTime)
     if (i === 0) gain.gain.setValueAtTime(value, when)
     else gain.gain.linearRampToValueAtTime(value, when)

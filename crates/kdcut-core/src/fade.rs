@@ -2,7 +2,10 @@ use crate::model::{ClipKind, TimelineClip};
 use crate::time::clamp;
 
 pub fn supports_visual_fade(kind: ClipKind) -> bool {
-    kind != ClipKind::Audio
+    matches!(
+        kind,
+        ClipKind::Video | ClipKind::Audio | ClipKind::Image | ClipKind::Text | ClipKind::Generated
+    )
 }
 
 pub fn clamp_fade_duration(value: Option<f64>, max: f64) -> f64 {

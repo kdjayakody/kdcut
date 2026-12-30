@@ -817,6 +817,17 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                     time: timeFromEvent(event, event.currentTarget),
                   })
                 }}
+                onDragOver={(event) => {
+                  if (![...event.dataTransfer.types].includes('application/x-kdcut-asset')) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'copy'
+                }}
+                onDrop={(event) => {
+                  const assetId = event.dataTransfer.getData('application/x-kdcut-asset')
+                  if (!assetId) return
+                  event.preventDefault()
+                  useProjectStore.getState().placeAssetAtTime(assetId, timeFromEvent(event, event.currentTarget), track.id)
+                }}
                 onPointerDown={(event) => {
                   if (event.target !== event.currentTarget) return
                   selectClip(null)

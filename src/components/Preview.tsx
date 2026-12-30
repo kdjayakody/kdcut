@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { loadGuideSettings, saveGuideSettings, snapNormalized, guideSnapTargets, type GuideSettings } from '../lib/guides'
+import { hitTextClip, textClipBox } from '../lib/textHit'
 import { mediaRuntime } from '../engine/runtime'
 import { previewScheduler } from '../lib/decodeScheduler'
 import { collectNeighborFrames } from '../lib/neighborFrames'
@@ -80,6 +82,10 @@ export function Preview() {
   const duration = useProjectStore((state) => state.duration)
   const transitions = useProjectStore((state) => state.transitions)
   const [showScopes, setShowScopes] = useState(false)
+  const [guides, setGuides] = useState<GuideSettings>(loadGuideSettings)
+  const dragText = useRef<{ id: string; session: symbol } | null>(null)
+  const updateClip = useProjectStore((state) => state.updateClip)
+  const selectClip = useProjectStore((state) => state.selectClip)
   const frameRate = useProjectStore((state) => state.frameRate)
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
@@ -233,7 +239,53 @@ export function Preview() {
             ['--preview-ratio' as string]: width / height,
           }}
         >
-          <canvas ref={canvasRef} width={width} height={height} data-testid="preview-canvas" />
+          <canvas
+            ref={canvasRef}
+            width={width}
+            height={height}
+            data-testid="preview-canvas"
+            onPointerDown={(event: ReactPointerEvent<HTMLCanvasElement>) => {
+              const canvas = event.currentTarget
+              const rect = canvas.getBoundingClientRect()
+              const nx = (event.clientX - rect.left) / rect.width
+              const ny = (event.clientY - rect.top) / rect.height
+              const measure = (text: string, fontSize: number) => {
+                const ctx = canvas.getContext('2d')
+                if (!ctx) return text.length * fontSize * 0.6
+                ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, sans-serif`
+                return ctx.measureText(text).width
+              }
+              const boxes = clips
+                .filter((clip) => clip.kind === 'text' && playhead >= clip.start && playhead < clip.start + clip.duration)
+                .map((clip) => textClipBox(clip, width, height, measure))
+              const hit = hitTextClip(boxes, nx, ny)
+              if (!hit) return
+              selectClip(hit.clipId)
+              dragText.current = { id: hit.clipId, session: Symbol('text-drag') }
+              canvas.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={(event: ReactPointerEvent<HTMLCanvasElement>) => {
+              const drag = dragText.current
+              if (!drag) return
+              const canvas = event.currentTarget
+              const rect = canvas.getBoundingClientRect()
+              let nx = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+              let ny = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height))
+              const targets = guideSnapTargets(guides)
+              nx = snapNormalized(nx, targets.x).value
+              ny = snapNormalized(ny, targets.y).value
+              updateClip(drag.id, { x: nx, y: ny }, drag.session)
+            }}
+            onPointerUp={() => {
+              dragText.current = null
+            }}
+          />
+          <div className="preview-guides" aria-hidden="true">
+            {guides.center ? <><span className="guide-v" style={{ left: '50%' }} /><span className="guide-h" style={{ top: '50%' }} /></> : null}
+            {guides.thirds ? <><span className="guide-v" style={{ left: '33.333%' }} /><span className="guide-v" style={{ left: '66.666%' }} /><span className="guide-h" style={{ top: '33.333%' }} /><span className="guide-h" style={{ top: '66.666%' }} /></> : null}
+            {guides.titleSafe ? <span className="guide-safe" /> : null}
+            {guides.platformSafe && height > width ? <span className="guide-platform" /> : null}
+          </div>
         </div>
         {clips.length === 0 ? <EmptyState /> : null}
         {showScopes ? <ColorScopes canvasRef={canvasRef} /> : null}
@@ -260,6 +312,27 @@ export function Preview() {
           Scopes
         </button>
         <VoiceoverRecorder />
+        {([
+          ['center', 'Center'],
+          ['thirds', 'Thirds'],
+          ['titleSafe', 'Title safe'],
+          ['platformSafe', '9:16 safe'],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className="btn btn-quiet"
+            aria-pressed={guides[key]}
+            data-testid={`guide-${key}`}
+            onClick={() => {
+              const next = { ...guides, [key]: !guides[key] }
+              setGuides(next)
+              saveGuideSettings(next)
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <div className="transport">
         <Range

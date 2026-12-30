@@ -11,6 +11,11 @@ import { TRANSITION_TYPES } from '../lib/transitions'
 import { VOICE_PRESET_SETTINGS, VOICE_PRESETS, clampVoice } from '../lib/audioDsp'
 import { measureClipLoudness } from '../lib/mixTimelineAudio'
 import { PROJECT_FRAME_RATES, type ClipKind } from '../types'
+import { loadDefaultImageDuration, saveDefaultImageDuration } from '../lib/imageDuration'
+import { collectSystemCheck, formatSystemCheck } from '../lib/systemCheck'
+import { exportMarkers } from '../lib/markerExport'
+import { loadLocale, saveLocale, type Locale } from '../lib/i18n'
+import { downloadBlob } from '../lib/exportTimeline'
 import { Icon, type IconName } from './Icon'
 import { DeviceTools } from './DeviceTools'
 import { MediaInfo } from './MediaInfo'
@@ -260,6 +265,19 @@ function ProjectSummary() {
         <dd>{clips.length}</dd>
         <dt>Frame rate</dt>
         <dd>{frameRate} fps</dd>
+        <dt>Image duration</dt>
+        <dd>
+          <label className="sr-only" htmlFor="default-image-duration">Default image duration</label>
+          <input
+            id="default-image-duration"
+            name="default-image-duration"
+            type="number"
+            min={0.1}
+            step={0.1}
+            defaultValue={loadDefaultImageDuration()}
+            onBlur={(event) => saveDefaultImageDuration(Number(event.target.value))}
+          />
+        </dd>
       </dl>
     </>
   )
@@ -366,6 +384,48 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
         ) : null}
       </div>
       <div className="inspector-body">
+        <div className="phone-tools">
+            <label className="field" htmlFor="ui-locale-sheet">
+              Language
+              <select
+                id="ui-locale-sheet"
+                name="ui-locale-sheet"
+                defaultValue={loadLocale()}
+                onChange={(event) => saveLocale(event.target.value as Locale)}
+              >
+                <option value="en">English</option>
+                <option value="si">Sinhala</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="btn"
+              data-testid="system-check-sheet"
+              onClick={() => {
+                void collectSystemCheck().then((lines) => {
+                  const text = formatSystemCheck(lines)
+                  void navigator.clipboard.writeText(text)
+                  useProjectStore.getState().setStatusMessage('Copied system check')
+                })
+              }}
+            >
+              Copy system check
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="export-markers-sheet"
+              onClick={() => {
+                const state = useProjectStore.getState()
+                const text = exportMarkers(state.markers, 'youtube', state.frameRate)
+                void navigator.clipboard.writeText(text)
+                downloadBlob(new Blob([text], { type: 'text/plain' }), 'markers.txt')
+                state.setStatusMessage('Exported markers')
+              }}
+            >
+              Export markers
+            </button>
+          </div>
         {onShowUndoHistory ? (
           <label className="field" htmlFor="project-fps-sheet">
             Project frame rate
@@ -525,7 +585,7 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                     onChange={(event) => editClip(clip.id, { start: Number(event.target.value) })}
                   />
                 </label>
-                {clip.kind === 'text' ? (
+                {clip.kind === 'text' || clip.kind === 'image' ? (
                   <label className="field" htmlFor="clip-duration">
                     Duration (seconds)
                     <input
@@ -693,6 +753,30 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                   }}
                 />
                 <button type="button" className="btn" data-testid="reset-transform" onClick={() => updateClip(clip.id, { scale: 1, rotation: 0, x: 0.5, y: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fit' })}>Reset crop and transform</button>
+                {(clip.kind === 'video' || clip.kind === 'image') ? (
+                  <div className="field-pair">
+                    <button type="button" className="btn" data-testid="flip-h" aria-pressed={Boolean(clip.flipH)} onClick={() => updateClip(clip.id, { flipH: !clip.flipH })}>Flip horizontal</button>
+                    <button type="button" className="btn" data-testid="flip-v" aria-pressed={Boolean(clip.flipV)} onClick={() => updateClip(clip.id, { flipV: !clip.flipV })}>Flip vertical</button>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+            {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
+              <section className="group">
+                <h3>Colour</h3>
+                <label className="field" htmlFor="clip-brightness">Brightness
+                  <input id="clip-brightness" name="clip-brightness" type="range" min={-1} max={1} step={0.05} value={clip.brightness ?? 0} onChange={(event) => updateClip(clip.id, { brightness: Number(event.target.value) })} />
+                </label>
+                <label className="field" htmlFor="clip-contrast">Contrast
+                  <input id="clip-contrast" name="clip-contrast" type="range" min={0} max={2} step={0.05} value={clip.contrast ?? 1} onChange={(event) => updateClip(clip.id, { contrast: Number(event.target.value) })} />
+                </label>
+                <label className="field" htmlFor="clip-saturation">Saturation
+                  <input id="clip-saturation" name="clip-saturation" type="range" min={0} max={2} step={0.05} value={clip.saturation ?? 1} onChange={(event) => updateClip(clip.id, { saturation: Number(event.target.value) })} />
+                </label>
+                <label className="field" htmlFor="clip-grayscale">Black and white
+                  <input id="clip-grayscale" name="clip-grayscale" type="range" min={0} max={1} step={0.05} value={clip.grayscale ?? 0} onChange={(event) => updateClip(clip.id, { grayscale: Number(event.target.value) })} />
+                </label>
+                <button type="button" className="btn" data-testid="reset-colour" onClick={() => updateClip(clip.id, { brightness: 0, contrast: 1, saturation: 1, grayscale: 0 })}>Reset colour</button>
               </section>
             ) : null}
             {clip.kind === 'video' || clip.kind === 'audio' ? (
@@ -732,6 +816,21 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                 ) : (
                   <button type="button" className="btn" data-testid="reverse-clip" onClick={() => useProjectStore.getState().reverseSelected()}>{clip.reversed ? 'Play forward' : 'Reverse clip'}</button>
                 )}
+              </section>
+            ) : null}
+            {clip.kind === 'audio' ? (
+              <section className="group">
+                <h3>Fades</h3>
+                <div className="field-pair">
+                  <label className="field" htmlFor="fade-in">
+                    Fade in (seconds)
+                    <input type="number" id="fade-in" name="fade-in" min={0} max={Number(clip.duration.toFixed(2))} step={0.05} data-testid="fade-in-input" value={Number((clip.fadeIn ?? 0).toFixed(2))} onFocus={startClipSession} onBlur={endClipSession} onChange={(event) => editClip(clip.id, { fadeIn: event.target.value === '' ? 0 : Number(event.target.value) })} />
+                  </label>
+                  <label className="field" htmlFor="fade-out">
+                    Fade out (seconds)
+                    <input type="number" id="fade-out" name="fade-out" min={0} max={Number(clip.duration.toFixed(2))} step={0.05} data-testid="fade-out-input" value={Number((clip.fadeOut ?? 0).toFixed(2))} onFocus={startClipSession} onBlur={endClipSession} onChange={(event) => editClip(clip.id, { fadeOut: event.target.value === '' ? 0 : Number(event.target.value) })} />
+                  </label>
+                </div>
               </section>
             ) : null}
             {clip.kind !== 'audio' ? (

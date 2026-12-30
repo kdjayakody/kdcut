@@ -102,6 +102,12 @@ mod tests {
             stabilize_cache: None,
             multicam_group_id: None,
             multicam_angle: None,
+            flip_h: None,
+            flip_v: None,
+            brightness: None,
+            contrast: None,
+            saturation: None,
+            grayscale: None,
         }
     }
 
