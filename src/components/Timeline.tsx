@@ -16,6 +16,7 @@ import type { TimelineClip, TrackKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { Range } from './Range'
 import { ClipContextMenu } from './ClipContextMenu'
+import { ClipWaveform } from './ClipWaveform'
 
 const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
 
@@ -50,6 +51,7 @@ async function captureFreezeFrame(): Promise<Blob | null> {
 export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void; ref?: Ref<TimelineHandle> }) {
   const tracks = useProjectStore((state) => state.tracks)
   const clips = useProjectStore((state) => state.clips)
+  const assets = useProjectStore((state) => state.assets)
   const markers = useProjectStore((state) => state.markers)
   const playhead = useProjectStore((state) => state.playhead)
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
@@ -973,6 +975,11 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                           }}
                         />
                       ) : null}
+                      <ClipWaveform
+                        clip={clip}
+                        asset={assets.find((item) => item.id === clip.assetId)}
+                        width={clipWidthPx}
+                      />
                       <span className="clip-label">
                         {clip.kind === 'text' ? clip.text : clip.name}
                       </span>
