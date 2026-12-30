@@ -13,7 +13,14 @@
     "lint": "oxlint",
     "test": "vitest run src && node --test tests/*.test.mjs tests/*.test.ts",
     "test:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "fixtures": "node scripts/write-e2e-fixtures.mjs",
+    "test:e2e": "playwright test",
+    "test:golden": "playwright test e2e/golden.spec.ts",
+    "update:golden": "UPDATE_GOLDEN=1 playwright test e2e/golden.spec.ts",
+    "bench": "playwright test e2e/bench.spec.ts",
+    "check:offline": "node scripts/check-offline-urls.mjs",
+    "check:size": "node scripts/check-bundle-size.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -21,6 +28,7 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

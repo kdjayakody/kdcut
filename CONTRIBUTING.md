@@ -42,6 +42,7 @@ cargo install wasm-pack --locked
 - [ ] The change is focused and described in plain language
 - [ ] `npx tsc --noEmit` passes
 - [ ] `npm run build` passes
+- [ ] `npm run test:e2e` passes after a production build
 - [ ] Existing editor flows still work: import or sample project, preview, split, text overlay, export
 - [ ] Media still stays on the user's device (no uploads)
 - [ ] UI copy stays clear for first-time users

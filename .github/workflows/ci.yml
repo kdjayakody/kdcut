@@ -29,3 +29,22 @@ jobs:
       - run: npm run build:wasm
       - run: npm test
       - run: npm run build
+      - run: npm run check:size
+      - run: npm run check:offline
+      - run: npx playwright install --with-deps chromium
+      - run: npm run fixtures
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-artifacts
+          path: |
+            test-results
+            playwright-report
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmarks
+          path: test-results/benchmarks.json
+          if-no-files-found: ignore
