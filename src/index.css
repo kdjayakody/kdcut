@@ -2018,6 +2018,41 @@ input[type="range"]::-moz-range-thumb {
   max-width: 92px;
 }
 
+.overlay-library,
+.transcript-panel {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+.overlay-library .input {
+  width: 100%;
+}
+
+.library-grid,
+.library-stack,
+.transcript-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.library-stack {
+  flex-direction: column;
+}
+
+.transcript-word {
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.transcript-word.selected {
+  outline: 2px solid var(--accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn {
     transition: none;

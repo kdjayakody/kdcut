@@ -13,9 +13,9 @@ use crate::ops::{
 use crate::ops_ext::{
     add_track, any_locked, append_clip, clear_in_out, clip_locked, close_gap, detach_audio,
     insert_clip, link_clips, normalize_frames, overwrite_clip, paste_attributes, remove_track,
-    reorder_tracks, reset_clip_transform, restore_audio, reverse_clip, ripple_delete, ripple_trim,
-    roll_trim, set_clip_transform, set_frame_rate, set_in_out, slide_clip, slip_clip, unlink_clips,
-    update_track,
+    reorder_tracks, reset_clip_transform, restore_audio, reverse_clip, ripple_delete,
+    ripple_delete_range, ripple_trim, roll_trim, set_clip_transform, set_frame_rate, set_in_out,
+    slide_clip, slip_clip, unlink_clips, update_track,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -85,6 +85,73 @@ fn optional_number(payload: &Value, name: &str) -> Option<f64> {
     match field(payload, name) {
         Some(Value::Null) | None => None,
         Some(value) => value.as_f64(),
+    }
+}
+
+const KNOWN_CLIP_KEYS: &[&str] = &[
+    "id",
+    "trackId",
+    "assetId",
+    "kind",
+    "name",
+    "start",
+    "duration",
+    "trimIn",
+    "trimOut",
+    "volume",
+    "channels",
+    "opacity",
+    "fadeInRange",
+    "fadeOutRange",
+    "fadeIn",
+    "fadeOut",
+    "text",
+    "fontSize",
+    "color",
+    "labelColor",
+    "x",
+    "y",
+    "scale",
+    "rotation",
+    "crop",
+    "fit",
+    "reversed",
+    "speed",
+    "preservePitch",
+    "eq",
+    "compressor",
+    "muteEmbeddedAudio",
+    "linkGroupId",
+    "keyframes",
+    "denoiseLuma",
+    "denoiseChroma",
+    "voice",
+    "audioDenoise",
+    "normalizeGain",
+    "enhanceScale",
+    "slowMoMode",
+    "stabilize",
+    "stabilizeCache",
+    "multicamGroupId",
+    "multicamAngle",
+];
+
+fn merge_extra_fields(state: &mut crate::model::TimelineState, clip_id: &str, patch: &Value) {
+    let Some(object) = patch.as_object() else {
+        return;
+    };
+    let Some(clip) = state.clips.iter_mut().find(|item| item.id == clip_id) else {
+        return;
+    };
+    for (key, value) in object {
+        if KNOWN_CLIP_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        if value.is_null() {
+            clip.extra.remove(key);
+        } else {
+            clip.extra.insert(key.clone(), value.clone());
+        }
     }
 }
 
@@ -508,7 +575,11 @@ fn apply_command(
             if clip_locked(state, &clip_id) {
                 return Err("Track is locked".into());
             }
-            Ok((update_clip(state, &clip_id, &patch, source), inverse, None))
+            let mut next = update_clip(state, &clip_id, &patch, source);
+            if let Some(raw_patch) = payload.get("patch") {
+                merge_extra_fields(&mut next, &clip_id, raw_patch);
+            }
+            Ok((next, inverse, None))
         }
         "SetClipFade" => {
             let clip_id = string_field(payload, "clipId")?;
@@ -880,6 +951,12 @@ fn apply_command(
             let next = update_transition(state, &id, &patch)?;
             Ok((next, inverse, None))
         }
+        "RippleDeleteRange" => {
+            let start = number_field(payload, "start")?;
+            let end = number_field(payload, "end")?;
+            let next = ripple_delete_range(state, start, end).map_err(|err| err.message)?;
+            Ok((next, inverse, Some("Ripple deleted range".into())))
+        }
         "DeleteTransition" => {
             let id = string_field(payload, "id")?;
             let mut next = state.clone();
@@ -916,6 +993,33 @@ pub fn query_json(state_json: &str, query_json: &str) -> String {
             "seekLimit": seek_limit(&state.clips, &state.markers),
         })
         .to_string(),
+        "EvaluateClipAnimation" => {
+            let clip_id = match string_field(&query.payload, "clipId") {
+                Ok(id) => id,
+                Err(err) => return fail(err),
+            };
+            let time = match number_field(&query.payload, "time") {
+                Ok(time) => time,
+                Err(err) => return fail(err),
+            };
+            let sample = state
+                .clips
+                .iter()
+                .find(|clip| clip.id == clip_id)
+                .map(|clip| crate::clip_anim::evaluate_clip_animation(clip, time));
+            json!({
+                "ok": true,
+                "v": PROTOCOL_VERSION,
+                "sample": sample.map(|item| json!({
+                    "opacity": item.opacity,
+                    "x": item.x,
+                    "y": item.y,
+                    "scale": item.scale,
+                    "rotation": item.rotation,
+                })),
+            })
+            .to_string()
+        }
         "ClipAtTime" => {
             let time = match number_field(&query.payload, "time") {
                 Ok(time) => time,

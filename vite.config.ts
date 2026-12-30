@@ -7,12 +7,15 @@ const base = process.env.GITHUB_ACTIONS ? '/kdcut/' : '/'
 
 export default defineConfig({
   base,
+  worker: {
+    format: 'es',
+  },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'sample-demo.webm'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'sample-demo.webm', 'fonts/*.ttf', 'stickers/*.svg', 'sounds/*.wav'],
       manifest: {
         name: 'KDCut',
         short_name: 'KDCut',
@@ -44,7 +47,9 @@ export default defineConfig({
       },
       workbox: {
         cacheId: 'kdcut',
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,webmanifest,woff2,webm}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,webmanifest,woff2,ttf,wav,webm,txt}'],
+        globIgnores: ['**/ort-wasm*.wasm'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
     }),
   ],

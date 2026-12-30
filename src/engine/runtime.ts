@@ -667,6 +667,8 @@ export class MediaRuntime {
     playhead: number,
     timeoutMs = 5000,
   ): Promise<void> {
+    const { loadBundledFonts } = await import('../lib/fonts')
+    await loadBundledFonts().catch(() => undefined)
     const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
     const pending: Array<Promise<void>> = []
 

@@ -148,6 +148,7 @@ function verifyParity(core: WasmCore): boolean {
     { v: 1, type: 'DuplicateClips', clips: [{ ...pasted, id: 'clip_dup' }] },
     { v: 1, type: 'AddTrack', track: { id: 'track_video_2', kind: 'video', name: 'V2  Video / Image' } },
     { v: 1, type: 'RippleDelete', ids: ['clip_1'] },
+    { v: 1, type: 'RippleDeleteRange', start: 1, end: 2 },
     { v: 1, type: 'SetFrameRate', frameRate: 24 },
     { v: 1, type: 'SetInOut', inPoint: 0.5, outPoint: 2 },
     { v: 1, type: 'ReverseClip', clipId: 'clip_1', reversed: true },
@@ -178,6 +179,7 @@ function verifyParity(core: WasmCore): boolean {
     { v: 1, type: 'TimelineSnapshot' },
     { v: 1, type: 'ClipAtTime', time: 2 },
     { v: 1, type: 'ClipAtTime', time: 1.2, trackId: 'track_audio' },
+    { v: 1, type: 'EvaluateClipAnimation', clipId: 'clip_1', time: 0.2 },
   ]
   return queries.every((item) =>
     deepEqual(queryFallback(state, item), JSON.parse(core.query(JSON.stringify(state), JSON.stringify(item)))),

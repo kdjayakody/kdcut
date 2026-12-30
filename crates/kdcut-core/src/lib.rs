@@ -1,3 +1,4 @@
+pub mod clip_anim;
 mod fade;
 pub mod keyframes;
 pub mod model;
@@ -102,6 +103,7 @@ mod tests {
             stabilize_cache: None,
             multicam_group_id: None,
             multicam_angle: None,
+            extra: Default::default(),
         }
     }
 

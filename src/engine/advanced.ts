@@ -20,6 +20,7 @@ function cloneClip(clip: TimelineClip): TimelineClip {
   return {
     ...clip,
     crop: clip.crop ? { ...clip.crop } : undefined,
+    words: clip.words ? clip.words.map((word) => ({ ...word })) : undefined,
   }
 }
 
@@ -259,6 +260,60 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
         return updated
       })
       return succeed(next, inverse)
+    }
+    case 'RippleDeleteRange': {
+      if (!(command.end > command.start)) return fail('Range end must be after the range start')
+      if (next.tracks.some((track) => track.locked)) return fail('Track is locked')
+      const start = command.start
+      const end = command.end
+      const duration = end - start
+      const rebuilt: TimelineClip[] = []
+      let splitIndex = 0
+      for (const clip of next.clips) {
+        const clipEndTime = clip.start + clip.duration
+        if (clipEndTime <= start + 1e-9 || clip.start >= end - 1e-9) {
+          rebuilt.push(clip.start >= end - 1e-9 ? { ...clip, start: Math.max(0, clip.start - duration) } : clip)
+          continue
+        }
+        if (clip.start >= start - 1e-9 && clipEndTime <= end + 1e-9) continue
+        const speed = clipSpeed(clip)
+        if (clip.start < start && clipEndTime > end) {
+          const leftDur = start - clip.start
+          const rightDur = clipEndTime - end
+          if (leftDur + 1e-9 >= minDur) {
+            rebuilt.push({ ...clip, duration: leftDur, trimOut: clip.trimIn + leftDur * speed })
+          }
+          if (rightDur + 1e-9 >= minDur) {
+            splitIndex += 1
+            rebuilt.push({
+              ...clip,
+              id: `${clip.id}__range${splitIndex}`,
+              start,
+              duration: rightDur,
+              trimIn: clip.trimIn + (end - clip.start) * speed,
+            })
+          }
+          continue
+        }
+        if (clip.start < start) {
+          const leftDur = start - clip.start
+          if (leftDur + 1e-9 >= minDur) rebuilt.push({ ...clip, duration: leftDur, trimOut: clip.trimIn + leftDur * speed })
+          continue
+        }
+        const rightDur = clipEndTime - end
+        if (rightDur + 1e-9 >= minDur) {
+          rebuilt.push({
+            ...clip,
+            start,
+            duration: rightDur,
+            trimIn: clip.trimIn + (end - clip.start) * speed,
+          })
+        }
+      }
+      next.clips = rebuilt
+      if (next.playhead > end) next.playhead -= duration
+      else if (next.playhead > start) next.playhead = start
+      return succeed(next, inverse, 'Ripple deleted range')
     }
     case 'RippleDelete': {
       const ids = new Set(command.ids)

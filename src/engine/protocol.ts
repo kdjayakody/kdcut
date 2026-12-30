@@ -71,11 +71,13 @@ export type EngineCommand =
   | { v: 1; type: 'AddTransition'; transition: import('../types').TimelineTransition }
   | { v: 1; type: 'UpdateTransition'; id: string; patch: Partial<import('../types').TimelineTransition> }
   | { v: 1; type: 'DeleteTransition'; id: string }
+  | { v: 1; type: 'RippleDeleteRange'; start: number; end: number }
 
 export type EngineQuery =
   | { v: 1; type: 'TimelineSnapshot' }
   | { v: 1; type: 'Duration' }
   | { v: 1; type: 'ClipAtTime'; time: number; trackId?: string }
+  | { v: 1; type: 'EvaluateClipAnimation'; clipId: string; time: number }
 
 export interface EngineSuccess {
   ok: true

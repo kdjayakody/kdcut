@@ -147,6 +147,8 @@ pub struct TimelineClip {
     pub multicam_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multicam_angle: Option<f64>,
+    #[serde(flatten, default)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

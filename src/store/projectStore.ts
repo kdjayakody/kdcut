@@ -21,6 +21,14 @@ import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
 import { applyEngineCommand, queryEngine } from '../engine/core'
+import { applyCaptionStyle, captionStyleById, evenWordTimings } from '../lib/captionStyles'
+import { formatSrt, parseSrt } from '../lib/srt'
+import { BUNDLED_STICKERS, stickerUrl } from '../lib/stickers'
+import { BUNDLED_SOUNDS, loadSoundBlob } from '../lib/sounds'
+import { transcribeBlob } from '../lib/speech'
+import { renderVoiceover } from '../lib/tts'
+import { shiftTranscript } from '../lib/transcript'
+import { loadMediaBlob } from '../lib/idb'
 import { pruneTransitions } from '../lib/transitions'
 import type { TimelineTransition } from '../types'
 import type { TimelineState } from '../engine/protocol'
@@ -195,6 +203,8 @@ interface EditorState {
   inPoint: number | null
   outPoint: number | null
   ripple: boolean
+  captionStyleId: string
+  transcript: import('../types').ProjectTranscript | null
   selectedTrackId: string | null
   tool: 'select' | 'blade' | 'slip' | 'slide' | 'roll'
   attributeClipboard: ClipAttributes | null
@@ -314,6 +324,17 @@ interface EditorState {
     width?: number
     height?: number
   }) => void
+  setCaptionStyle: (styleId: string) => void
+  addCaptionClips: (cues: Array<{ start: number; end: number; text: string; words?: import('../types').CaptionWord[] }>) => void
+  importSrtText: (raw: string) => void
+  exportSrtText: () => string
+  generateCaptions: (language: string) => Promise<void>
+  addSticker: (stickerId: string) => Promise<void>
+  addShape: (shape: NonNullable<TimelineClip['shape']>) => void
+  addBundledSound: (soundId: string) => Promise<void>
+  generateVoiceover: (text: string, options?: { speed?: number; pitch?: number; voice?: number; replaceClipId?: string }) => Promise<void>
+  rippleDeleteRange: (start: number, end: number) => void
+  setTranscript: (transcript: import('../types').ProjectTranscript | null) => void
   restoreSnapshot: (snapshot: ProjectSnapshot) => Promise<void>
   setPxPerSecond: (value: number, minimum?: number) => void
   setZoomMode: (mode: 'initial' | 'fit' | 'manual') => void
@@ -338,6 +359,8 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     inPoint: state.inPoint,
     outPoint: state.outPoint,
     ripple: state.ripple,
+    captionStyleId: state.captionStyleId,
+    transcript: state.transcript ?? undefined,
     pxPerSecond: state.pxPerSecond,
     zoomMode: state.zoomMode === 'fit' ? 'fit' : 'manual',
     timelineScrollLeft: state.timelineScrollLeft,
@@ -420,6 +443,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   inPoint: null,
   outPoint: null,
   ripple: false,
+  captionStyleId: 'boxed',
+  transcript: null,
   selectedTrackId: VIDEO_TRACK_ID,
   tool: 'select',
   attributeClipboard: null,
@@ -2006,6 +2031,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       inPoint: snapshot.inPoint ?? null,
       outPoint: snapshot.outPoint ?? null,
       ripple: snapshot.ripple ?? false,
+      captionStyleId: snapshot.captionStyleId ?? 'boxed',
+      transcript: snapshot.transcript ?? null,
       past: history?.past ?? [],
       future: history?.future ?? [],
       pxPerSecond: snapshot.pxPerSecond
@@ -2058,6 +2085,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       inPoint: snapshot.inPoint ?? null,
       outPoint: snapshot.outPoint ?? null,
       ripple: snapshot.ripple ?? false,
+      captionStyleId: snapshot.captionStyleId ?? get().captionStyleId,
+      transcript: snapshot.transcript ?? null,
       pxPerSecond: snapshot.pxPerSecond ?? get().pxPerSecond,
       zoomMode: snapshot.zoomMode ?? get().zoomMode,
       selectedClipId: null,
@@ -2081,6 +2110,281 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const next = Math.max(0, timelineScrollLeft)
     if (get().timelineScrollLeft === next) return
     set({ timelineScrollLeft: next })
+    get().persist()
+  },
+
+  setCaptionStyle: (styleId) => {
+    const style = captionStyleById(styleId)
+    const clips = get().clips.map((clip) => (clip.caption ? applyCaptionStyle(clip, style) : clip))
+    const replaced = applyEngineCommand(engineState(get()), {
+      v: 1,
+      type: 'ReplaceTimeline',
+      clips,
+      markers: get().markers,
+      playhead: get().playhead,
+      tracks: get().tracks,
+      frameRate: get().frameRate,
+      inPoint: get().inPoint,
+      outPoint: get().outPoint,
+      transitions: get().transitions,
+    })
+    if (!replaced.ok) return
+    set((state) => ({
+      captionStyleId: style.id,
+      clips: replaced.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Caption style')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  addCaptionClips: (cues) => {
+    const style = captionStyleById(get().captionStyleId)
+    let clips = get().clips
+    for (const cue of cues) {
+      const duration = Math.max(MIN_CLIP_DURATION, cue.end - cue.start)
+      const clip: TimelineClip = applyCaptionStyle({
+        id: createId('clip'),
+        trackId: TEXT_TRACK_ID,
+        kind: 'text',
+        name: cue.text.slice(0, 40) || 'Caption',
+        start: Math.max(0, cue.start),
+        duration,
+        trimIn: 0,
+        trimOut: duration,
+        volume: 1,
+        opacity: 1,
+        text: cue.text,
+        words: cue.words && cue.words.length > 0 ? cue.words : evenWordTimings(cue.text, duration),
+        x: 0.5,
+        y: style.y,
+      }, style)
+      const added = applyEngineCommand(engineState({ ...get(), clips }), { v: 1, type: 'AddClip', clip })
+      if (added.ok) clips = added.timeline.clips
+    }
+    set((state) => ({
+      clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Add captions')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  importSrtText: (raw) => {
+    const cues = parseSrt(raw)
+    get().addCaptionClips(cues)
+    set({ statusMessage: cues.length ? `Imported ${cues.length} captions` : 'No captions found in that SRT file' })
+  },
+
+  exportSrtText: () => {
+    const cues = get().clips
+      .filter((clip) => clip.kind === 'text' && clip.caption)
+      .sort((a, b) => a.start - b.start)
+      .map((clip) => ({ start: clip.start, end: clip.start + clip.duration, text: clip.text ?? '' }))
+    return formatSrt(cues)
+  },
+
+  generateCaptions: async (language) => {
+    const media = get().clips.find((clip) => clip.kind === 'video' || clip.kind === 'audio')
+    const asset = media?.assetId ? get().assets.find((item) => item.id === media.assetId) : get().assets.find((item) => item.kind !== 'image')
+    if (!asset) {
+      set({ statusMessage: 'Import a video or audio clip before generating captions.' })
+      return
+    }
+    set({ busyLabel: 'Generating captions…' })
+    try {
+      const stored = await loadMediaBlob(asset.id)
+      const blob = stored?.blob ?? await fetch(asset.objectUrl).then((response) => response.blob())
+      if (!blob) throw new Error('Could not read the clip audio')
+      const result = await transcribeBlob(blob, language, (message) => set({ busyLabel: message }))
+      const offset = media?.start ?? 0
+      const words = result.words.map((word) => ({
+        text: word.text,
+        start: word.start,
+        end: Math.max(word.start + 0.05, word.end),
+      }))
+      const cues = []
+      let current: typeof words = []
+      for (const word of words) {
+        current.push(word)
+        if (current.length >= 6 || /[.!?]$/.test(word.text)) {
+          const start = offset + current[0].start
+          const end = offset + current[current.length - 1].end
+          cues.push({
+            start,
+            end,
+            text: current.map((item) => item.text).join(' '),
+            words: current.map((item) => ({ text: item.text, start: item.start - current[0].start, end: item.end - current[0].start })),
+          })
+          current = []
+        }
+      }
+      if (current.length) {
+        const start = offset + current[0].start
+        const end = offset + current[current.length - 1].end
+        cues.push({
+          start,
+          end,
+          text: current.map((item) => item.text).join(' '),
+          words: current.map((item) => ({ text: item.text, start: item.start - current[0].start, end: item.end - current[0].start })),
+        })
+      }
+      get().addCaptionClips(cues)
+      set({
+        transcript: {
+          language,
+          words: words.map((word) => ({ ...word, start: word.start + offset, end: word.end + offset, clipId: media?.id ?? asset.id })),
+        },
+        statusMessage: cues.length ? `Added ${cues.length} captions` : 'No speech was recognised',
+      })
+      get().persist()
+    } catch (error) {
+      set({ statusMessage: error instanceof Error ? error.message : 'Captioning failed' })
+    } finally {
+      set({ busyLabel: null })
+    }
+  },
+
+  addSticker: async (stickerId) => {
+    const sticker = BUNDLED_STICKERS.find((item) => item.id === stickerId)
+    if (!sticker) return
+    const blob = await fetch(stickerUrl(sticker)).then((response) => response.blob())
+    const typed = blob.type ? blob : new Blob([blob], { type: 'image/svg+xml' })
+    const asset = await importMediaBlob(typed, `${sticker.name}.svg`, 'image')
+    const videoTrack = get().tracks.find((track) => track.kind === 'video')
+    if (!videoTrack) return
+    const start = get().playhead
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId: videoTrack.id,
+      assetId: asset.id,
+      kind: 'image',
+      name: sticker.name,
+      start,
+      duration: 3,
+      trimIn: 0,
+      trimOut: 3,
+      volume: 1,
+      opacity: 1,
+      x: 0.5,
+      y: 0.5,
+      scale: 0.35,
+      stickerId: sticker.id,
+    }
+    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'AddClip', clip })
+    if (!added.ok) return
+    set((state) => ({
+      assets: [...state.assets, asset],
+      clips: added.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Add sticker')),
+      future: [],
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+    }))
+    get().persist()
+  },
+
+  addShape: (shape) => {
+    const clip: TimelineClip = {
+      id: createId('clip'),
+      trackId: TEXT_TRACK_ID,
+      kind: 'text',
+      name: shape,
+      start: get().playhead,
+      duration: 3,
+      trimIn: 0,
+      trimOut: 3,
+      volume: 1,
+      opacity: 1,
+      text: '',
+      shape,
+      color: '#ff6b4a',
+      x: 0.5,
+      y: 0.5,
+      scale: 1,
+    }
+    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'AddClip', clip })
+    if (!added.ok) return
+    set((state) => ({
+      clips: added.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Add shape')),
+      future: [],
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+    }))
+    get().persist()
+  },
+
+  addBundledSound: async (soundId) => {
+    const sound = BUNDLED_SOUNDS.find((item) => item.id === soundId)
+    if (!sound) return
+    const blob = await loadSoundBlob(sound)
+    const asset = await importMediaBlob(blob, `${sound.name}.wav`, 'audio')
+    get().addRecordedVoiceover(asset, get().playhead)
+    set({ statusMessage: `${sound.name} added to the timeline` })
+  },
+
+  generateVoiceover: async (text, options = {}) => {
+    if (!text.trim()) return
+    set({ busyLabel: 'Generating voiceover…' })
+    try {
+      const blob = await renderVoiceover(text, options)
+      const asset = await importMediaBlob(blob, 'Voiceover.wav', 'audio')
+      if (options.replaceClipId) {
+        const existing = get().clips.find((clip) => clip.id === options.replaceClipId)
+        if (existing) {
+          const nextClip = { ...existing, assetId: asset.id, duration: asset.duration, trimIn: 0, trimOut: asset.duration, name: 'Voiceover' }
+          const replaced = applyEngineCommand(engineState(get()), {
+            v: 1,
+            type: 'ReplaceTimeline',
+            clips: get().clips.map((clip) => (clip.id === existing.id ? nextClip : clip)),
+            markers: get().markers,
+            playhead: get().playhead,
+            tracks: get().tracks,
+            frameRate: get().frameRate,
+            inPoint: get().inPoint,
+            outPoint: get().outPoint,
+            transitions: get().transitions,
+          })
+          if (replaced.ok) {
+            set((state) => ({
+              assets: [...state.assets, asset],
+              clips: replaced.timeline.clips,
+              past: appendHistory(state.past, editorSnapshot(state, 'Regenerate voiceover')),
+              future: [],
+            }))
+            get().persist()
+            return
+          }
+        }
+      }
+      get().addRecordedVoiceover(asset, get().playhead)
+    } catch (error) {
+      set({ statusMessage: error instanceof Error ? error.message : 'Voiceover failed' })
+    } finally {
+      set({ busyLabel: null })
+    }
+  },
+
+  rippleDeleteRange: (start, end) => {
+    const result = applyEngineCommand(engineState(get()), { v: 1, type: 'RippleDeleteRange', start, end })
+    if (!result.ok) {
+      set({ statusMessage: result.error })
+      return
+    }
+    const transcript = get().transcript ? shiftTranscript(get().transcript!, start, end) : null
+    set((state) => ({
+      clips: result.timeline.clips,
+      playhead: result.timeline.playhead,
+      transcript,
+      past: appendHistory(state.past, editorSnapshot(state, 'Ripple delete range')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  setTranscript: (transcript) => {
+    set({ transcript })
     get().persist()
   },
 

@@ -110,6 +110,7 @@ describe('wasm differential parity', () => {
           { v: 1, type: 'DuplicateClips', clips: [clip(60)] as never },
           { v: 1, type: 'AddTrack', track: { id: 'tv2', kind: 'video', name: 'V2' } },
           { v: 1, type: 'RippleDelete', ids: [id] },
+          { v: 1, type: 'RippleDeleteRange', start: r3(rnd() * 3), end: r3(3 + rnd() * 3) },
           { v: 1, type: 'SlipClip', clipId: id, delta: t(), sourceDuration: src() },
           { v: 1, type: 'ReverseClip', clipId: id, reversed: rnd() < 0.5 },
           { v: 1, type: 'SetFrameRate', frameRate: pick([24, 25, 30, 60]) },
@@ -133,6 +134,7 @@ describe('wasm differential parity', () => {
           { v: 1, type: 'Duration' },
           { v: 1, type: 'TimelineSnapshot' },
           { v: 1, type: 'ClipAtTime', time: r3(rnd() * 10) },
+          { v: 1, type: 'EvaluateClipAnimation', clipId: id, time: r3(rnd() * 10) },
         ]
         for (const query of queries) {
           const fallback = queryFallback(state, query)
