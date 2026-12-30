@@ -62,6 +62,10 @@ Vite uses `base: "/"` for local development and `base: "/kdcut/"` in GitHub Acti
 
 KDCut is built for outside contributors. Start with the [good first issue](https://github.com/kdjayakody/kdcut/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) list, then read [CONTRIBUTING.md](./CONTRIBUTING.md) and [ROADMAP.md](./ROADMAP.md).
 
+## Support the project
+
+If you find KDCut useful, consider [sponsoring it on GitHub](https://github.com/sponsors/kdjayakody). Your sponsorship helps keep the project free, offline and maintained.
+
 ## License
 
 [MIT](./LICENSE) © 2026 KD Jayakody
