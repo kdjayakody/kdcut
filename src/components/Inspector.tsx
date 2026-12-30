@@ -10,9 +10,12 @@ import { KEYFRAME_EASINGS, KEYFRAME_PROPS, evaluateClipProp, removeKeyframe, set
 import { TRANSITION_TYPES } from '../lib/transitions'
 import { VOICE_PRESET_SETTINGS, VOICE_PRESETS, clampVoice } from '../lib/audioDsp'
 import { measureClipLoudness } from '../lib/mixTimelineAudio'
+import { BUNDLED_FONTS, loadLocalFonts } from '../lib/fonts'
+import { COMBO_PRESETS, IN_PRESETS, OUT_PRESETS } from '../lib/clipAnim'
 import { PROJECT_FRAME_RATES, type ClipKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { DeviceTools } from './DeviceTools'
+import { TranscriptPanel } from './TranscriptPanel'
 import { MediaInfo } from './MediaInfo'
 import { Range } from './Range'
 
@@ -506,6 +509,56 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                 </div>
                 <PercentField label="Position X" value={shown('x')} onChange={(x, session) => editProp('x', x, session)} />
                 <PercentField label="Position Y" value={shown('y')} onChange={(y, session) => editProp('y', y, session)} />
+                <label className="field" htmlFor="font-family">
+                  Font
+                  <select id="font-family" name="font-family" value={clip.fontFamily ?? 'KDCut Sans'} onChange={(event) => editClip(clip.id, { fontFamily: event.target.value })}>
+                    {BUNDLED_FONTS.map((font) => <option key={font.id} value={font.family}>{font.label}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="btn btn-quiet" onClick={() => void loadLocalFonts()}>Use local fonts</button>
+                <div className="field-pair">
+                  <label className="field" htmlFor="stroke-color">Stroke
+                    <input id="stroke-color" name="stroke-color" type="color" value={clip.strokeColor ?? '#000000'} onChange={(event) => editClip(clip.id, { strokeColor: event.target.value })} />
+                  </label>
+                  <label className="field" htmlFor="stroke-width">Stroke width
+                    <input id="stroke-width" name="stroke-width" type="number" min={0} max={20} value={clip.strokeWidth ?? 4} onChange={(event) => editClip(clip.id, { strokeWidth: Number(event.target.value) })} />
+                  </label>
+                </div>
+                <label className="field" htmlFor="text-align">Alignment
+                  <select id="text-align" name="text-align" value={clip.textAlign ?? 'center'} onChange={(event) => editClip(clip.id, { textAlign: event.target.value as 'left' | 'center' | 'right' })}>
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+                <label className="field" htmlFor="line-spacing">Line spacing
+                  <input id="line-spacing" name="line-spacing" type="number" min={0.8} max={3} step={0.1} value={clip.lineSpacing ?? 1.2} onChange={(event) => editClip(clip.id, { lineSpacing: Number(event.target.value) })} />
+                </label>
+                <label className="field" htmlFor="text-bg">Background
+                  <input id="text-bg" name="text-bg" type="color" value={clip.backgroundColor && clip.backgroundColor.startsWith('#') ? clip.backgroundColor : '#000000'} onChange={(event) => editClip(clip.id, { backgroundColor: event.target.value })} />
+                </label>
+                <label className="field" htmlFor="shadow-color">Shadow
+                  <input id="shadow-color" name="shadow-color" type="color" value={clip.shadowColor ?? '#000000'} onChange={(event) => editClip(clip.id, { shadowColor: event.target.value, shadowBlur: clip.shadowBlur ?? 8 })} />
+                </label>
+                <div className="field-pair">
+                  <label className="field" htmlFor="text-anim-in">In animation
+                    <select id="text-anim-in" name="text-anim-in" value={clip.textAnimIn ?? 'none'} onChange={(event) => editClip(clip.id, { textAnimIn: event.target.value as typeof clip.textAnimIn })}>
+                      <option value="none">None</option>
+                      <option value="fade">Fade</option>
+                      <option value="pop">Pop</option>
+                      <option value="typewriter">Typewriter</option>
+                      <option value="slide">Slide</option>
+                    </select>
+                  </label>
+                  <label className="field" htmlFor="text-anim-out">Out animation
+                    <select id="text-anim-out" name="text-anim-out" value={clip.textAnimOut ?? 'none'} onChange={(event) => editClip(clip.id, { textAnimOut: event.target.value as typeof clip.textAnimOut })}>
+                      <option value="none">None</option>
+                      <option value="fade">Fade</option>
+                      <option value="pop">Pop</option>
+                      <option value="slide">Slide</option>
+                    </select>
+                  </label>
+                </div>
               </section>
             ) : null}
             <section className="group">
@@ -695,6 +748,33 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
                 <button type="button" className="btn" data-testid="reset-transform" onClick={() => updateClip(clip.id, { scale: 1, rotation: 0, x: 0.5, y: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fit' })}>Reset crop and transform</button>
               </section>
             ) : null}
+            {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
+              <section className="group" data-testid="clip-animation">
+                <h3>Animation</h3>
+                <label className="field" htmlFor="anim-in">In
+                  <select id="anim-in" name="anim-in" value={clip.animIn ?? ''} onChange={(event) => updateClip(clip.id, { animIn: event.target.value || undefined })}>
+                    <option value="">None</option>
+                    {IN_PRESETS.map((preset) => <option key={preset} value={preset}>{preset.replaceAll('-', ' ')}</option>)}
+                  </select>
+                </label>
+                <label className="field" htmlFor="anim-out">Out
+                  <select id="anim-out" name="anim-out" value={clip.animOut ?? ''} onChange={(event) => updateClip(clip.id, { animOut: event.target.value || undefined })}>
+                    <option value="">None</option>
+                    {OUT_PRESETS.map((preset) => <option key={preset} value={preset}>{preset.replaceAll('-', ' ')}</option>)}
+                  </select>
+                </label>
+                <label className="field" htmlFor="anim-combo">Combo
+                  <select id="anim-combo" name="anim-combo" value={clip.animCombo ?? ''} onChange={(event) => updateClip(clip.id, { animCombo: event.target.value || undefined })}>
+                    <option value="">None</option>
+                    {COMBO_PRESETS.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+                  </select>
+                </label>
+                <label className="field" htmlFor="anim-duration">Duration (seconds)
+                  <input id="anim-duration" name="anim-duration" type="number" min={0.05} max={clip.duration} step={0.05} value={clip.animDuration ?? 0.5} onChange={(event) => updateClip(clip.id, { animDuration: Number(event.target.value) })} />
+                </label>
+                <button type="button" className="btn" onClick={() => updateClip(clip.id, { animIn: undefined, animOut: undefined, animCombo: undefined, animDuration: undefined })}>Remove animation</button>
+              </section>
+            ) : null}
             {clip.kind === 'video' || clip.kind === 'audio' ? (
               <section className="group">
                 <h3>Speed</h3>
@@ -813,6 +893,7 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
             </section>
           </>
         )}
+        <TranscriptPanel />
       </div>
     </aside>
   )

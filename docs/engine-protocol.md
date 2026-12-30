@@ -54,6 +54,7 @@ Clip, track and marker objects use the same camelCase fields as the TypeScript t
 | `SetInOut` / `ClearInOut` | Timeline in and out points. |
 | `SetClipKeyframes` | Replace or clear clip keyframes for opacity, transform and volume. |
 | `AddTransition` / `UpdateTransition` / `DeleteTransition` | Crossfade, dip, wipe and slide between adjacent clips. |
+| `RippleDeleteRange` | Remove a time range on every track and close the gap. |
 
 A successful apply returns the next timeline, a human-readable `message` when the UI already shows one, and an `inverse` command. Applying the inverse restores the previous clips, markers and playhead, which is enough for engine-driven undo and redo.
 
@@ -66,6 +67,7 @@ A successful apply returns the next timeline, a human-readable `message` when th
 | `TimelineSnapshot` | Current engine timeline |
 | `Duration` | Clip duration and seek limit, including markers past the last clip |
 | `ClipAtTime` | Topmost clip covering a time, optionally on one track |
+| `EvaluateClipAnimation` | Opacity and transform after in, out and combo presets |
 
 ## Snapshots
 

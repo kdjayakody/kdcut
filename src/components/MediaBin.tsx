@@ -8,6 +8,7 @@ import type { MediaAsset } from '../types'
 import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
 import { MediaName } from './MediaName'
+import { OverlayLibrary } from './OverlayLibrary'
 
 interface MediaBinProps {
   onSampleLoaded?: () => void
@@ -154,6 +155,7 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
           </div>
         </div>
       ) : null}
+      <OverlayLibrary />
       <div className="asset-list">
         {assets.length === 0 ? (
           <p className="hint">Video, audio and images you import appear here. You can also drop files onto this panel.</p>

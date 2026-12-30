@@ -165,6 +165,9 @@ export async function exportTimelineWebCodecs(
     },
   })
 
+  const { loadBundledFonts } = await import('./fonts')
+  await loadBundledFonts().catch(() => undefined)
+
   const videoConfig: VideoEncoderConfig = {
     codec: format.videoCodec,
     width: options.width,

@@ -1066,6 +1066,87 @@ pub fn normalize_frames(state: &TimelineState) -> TimelineState {
     next
 }
 
+pub fn ripple_delete_range(
+    state: &TimelineState,
+    start: f64,
+    end: f64,
+) -> Result<TimelineState, OpError> {
+    if !start.is_finite() || !end.is_finite() || end <= start {
+        return Err(fail("Range end must be after the range start"));
+    }
+    if state
+        .tracks
+        .iter()
+        .any(|track| track.locked.unwrap_or(false))
+    {
+        return Err(fail("Track is locked"));
+    }
+    let duration = end - start;
+    let min_dur = min_duration(state);
+    let mut next = state.clone();
+    let mut rebuilt: Vec<TimelineClip> = Vec::new();
+    let mut split_index = 0;
+    for clip in &state.clips {
+        let clip_end = clip.end();
+        if clip_end <= start + 1e-9 || clip.start >= end - 1e-9 {
+            let mut kept = clip.clone();
+            if kept.start >= end - 1e-9 {
+                kept.start = (kept.start - duration).max(0.0);
+            }
+            rebuilt.push(kept);
+            continue;
+        }
+        if clip.start >= start - 1e-9 && clip_end <= end + 1e-9 {
+            continue;
+        }
+        if clip.start < start && clip_end > end {
+            let left_dur = start - clip.start;
+            let right_dur = clip_end - end;
+            if left_dur + 1e-9 >= min_dur {
+                let mut left = clip.clone();
+                left.duration = left_dur;
+                left.trim_out = clip.trim_in + left_dur * crate::ops::clip_speed(clip);
+                rebuilt.push(left);
+            }
+            if right_dur + 1e-9 >= min_dur {
+                split_index += 1;
+                let mut right = clip.clone();
+                right.id = format!("{}__range{}", clip.id, split_index);
+                right.start = start;
+                right.duration = right_dur;
+                right.trim_in = clip.trim_in + (end - clip.start) * crate::ops::clip_speed(clip);
+                rebuilt.push(right);
+            }
+            continue;
+        }
+        if clip.start < start {
+            let left_dur = start - clip.start;
+            if left_dur + 1e-9 >= min_dur {
+                let mut left = clip.clone();
+                left.duration = left_dur;
+                left.trim_out = clip.trim_in + left_dur * crate::ops::clip_speed(clip);
+                rebuilt.push(left);
+            }
+            continue;
+        }
+        let right_dur = clip_end - end;
+        if right_dur + 1e-9 >= min_dur {
+            let mut right = clip.clone();
+            right.start = start;
+            right.duration = right_dur;
+            right.trim_in = clip.trim_in + (end - clip.start) * crate::ops::clip_speed(clip);
+            rebuilt.push(right);
+        }
+    }
+    next.clips = rebuilt;
+    if next.playhead > end {
+        next.playhead -= duration;
+    } else if next.playhead > start {
+        next.playhead = start;
+    }
+    Ok(next)
+}
+
 pub fn clip_locked(state: &TimelineState, clip_id: &str) -> bool {
     state
         .clips

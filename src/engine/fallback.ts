@@ -1,3 +1,4 @@
+import { evaluateClipAnimation } from '../lib/clipAnim'
 import { clipSpeed } from '../lib/clipSpeed'
 import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
@@ -435,6 +436,14 @@ export function queryFallback(state: TimelineState, query: EngineQuery) {
       v: ENGINE_PROTOCOL_VERSION,
       duration: timelineDuration(state.clips),
       seekLimit: seekLimit(state.clips, state.markers),
+    }
+  }
+  if (query.type === 'EvaluateClipAnimation') {
+    const clip = state.clips.find((item) => item.id === query.clipId)
+    return {
+      ok: true as const,
+      v: ENGINE_PROTOCOL_VERSION,
+      sample: clip ? evaluateClipAnimation(clip, query.time) : null,
     }
   }
   const clip =
