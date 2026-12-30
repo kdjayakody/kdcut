@@ -2,6 +2,8 @@ import { createId } from './ids'
 import { saveMediaBlob } from './idb'
 import { readWebmDurationSeconds, resolveHtmlMediaDuration } from './mediaDuration'
 import { detectKind } from './mime'
+import { chooseDecodePath, unsupportedMediaMessage } from './codecSupport'
+import { demuxMedia } from './demux/demuxMedia'
 import { DEFAULT_IMAGE_DURATION, type MediaAsset, type MediaKind } from '../types'
 
 function waitForEvent(
@@ -109,6 +111,24 @@ export async function importMediaFile(file: File): Promise<MediaAsset> {
   let channelCount: number | undefined
 
   try {
+    if (kind === 'video' || kind === 'audio') {
+      try {
+        const demuxed = demuxMedia(await file.arrayBuffer(), file.type)
+        const codec = kind === 'video' ? demuxed.video?.codec ?? demuxed.audio?.codec : demuxed.audio?.codec
+        const path = await chooseDecodePath({
+          kind,
+          mimeType: file.type || fallbackMime(kind),
+          codec,
+        })
+        if (path === 'unsupported') {
+          throw new Error(unsupportedMediaMessage(file.name, codec ?? null, kind))
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('cannot decode')) throw error
+        // Containers we cannot demux still go through the media element probe.
+      }
+    }
+
     if (kind === 'video') {
       const meta = await probeVideo(objectUrl, file)
       duration = Math.max(meta.duration, 0.1)

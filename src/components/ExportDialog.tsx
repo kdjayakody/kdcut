@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { listExportFormats, type ExportFormatChoice } from '../lib/codecSupport'
 import {
   EXPORT_FRAME_RATES,
   EXPORT_QUALITIES,
@@ -32,6 +33,7 @@ export function ExportDialog({
   const firstFieldRef = useRef<HTMLSelectElement>(null)
   const [settings, setSettings] = useState<ExportSettings>(() => loadExportSettings(projectName))
   const [openedFor, setOpenedFor] = useState<string | null>(open ? projectName : null)
+  const [formats, setFormats] = useState<ExportFormatChoice[]>([])
 
   if (open && openedFor !== projectName) {
     setOpenedFor(projectName)
@@ -44,6 +46,24 @@ export function ExportDialog({
     if (!open) return
     firstFieldRef.current?.focus()
   }, [open, projectName])
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    void listExportFormats().then((next) => {
+      if (cancelled) return
+      setFormats(next)
+      setSettings((current) => {
+        const selected = next.find((item) => item.container === current.container)
+        if (selected?.available) return current
+        const fallback = next.find((item) => item.available)
+        return fallback ? { ...current, container: fallback.container } : current
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -101,6 +121,29 @@ export function ExportDialog({
               ))}
             </select>
           </label>
+          <label className="field" htmlFor="export-format">
+            Format
+            <select
+              id="export-format"
+              name="export-format"
+              value={settings.container}
+              onChange={(event) => setSettings({ ...settings, container: event.target.value as ExportSettings['container'] })}
+            >
+              {(formats.length > 0 ? formats : [
+                { container: 'mp4' as const, label: 'MP4 (H.264/AAC)', available: true },
+                { container: 'webm' as const, label: 'WebM (VP9/Opus)', available: true },
+              ]).map((item) => (
+                <option key={item.container} value={item.container} disabled={!item.available}>
+                  {item.available ? item.label : `${item.label} — unavailable`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {formats.some((item) => !item.available) ? (
+            <p className="export-estimate" data-testid="export-format-help">
+              {formats.filter((item) => !item.available).map((item) => item.reason).filter(Boolean).join(' ')}
+            </p>
+          ) : null}
           <label className="field" htmlFor="export-fps">
             Frame rate
             <select

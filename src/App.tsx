@@ -15,6 +15,7 @@ import { UndoHistoryPanel } from './components/UndoHistoryPanel'
 import { listRecoveryEntries, markSessionActive, markSessionClean, wasUncleanShutdown, type RecoveryEntry } from './lib/recovery'
 import { useLayoutMode } from './lib/useLayoutMode'
 import { loadEngineCore } from './engine/core'
+import { probeCodecSupport } from './lib/codecSupport'
 import { useProjectStore } from './store/projectStore'
 
 export default function App() {
@@ -69,6 +70,7 @@ export default function App() {
 
   useEffect(() => {
     void loadEngineCore()
+    void probeCodecSupport()
   }, [])
 
   useLayoutEffect(() => {

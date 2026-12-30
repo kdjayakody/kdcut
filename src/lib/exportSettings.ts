@@ -9,11 +9,15 @@ export type ExportFrameRate = (typeof EXPORT_FRAME_RATES)[number]
 export const EXPORT_QUALITIES = ['draft', 'standard', 'high'] as const
 export type ExportQuality = (typeof EXPORT_QUALITIES)[number]
 
+export const EXPORT_CONTAINERS = ['webm', 'mp4'] as const
+export type ExportContainerSetting = (typeof EXPORT_CONTAINERS)[number]
+
 export interface ExportSettings {
   resolution: ExportResolution
   frameRate: ExportFrameRate
   quality: ExportQuality
   fileName: string
+  container: ExportContainerSetting
 }
 
 export const QUALITY_BITRATES: Record<ExportQuality, number> = {
@@ -34,6 +38,7 @@ export function defaultExportSettings(projectName: string): ExportSettings {
     frameRate: 30,
     quality: 'standard',
     fileName: defaultExportFileName(projectName),
+    container: 'webm',
   }
 }
 
@@ -86,6 +91,9 @@ export function loadExportSettings(projectName: string): ExportSettings {
       fileName: typeof parsed.fileName === 'string' && parsed.fileName.trim()
         ? parsed.fileName.trim()
         : fallback.fileName,
+      container: EXPORT_CONTAINERS.includes(parsed.container as ExportContainerSetting)
+        ? parsed.container as ExportContainerSetting
+        : fallback.container,
     }
   } catch {
     return fallback
