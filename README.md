@@ -33,6 +33,8 @@ npm install
 npm run dev
 ```
 
+`npm run dev` and `npm run build` compile the Rust core when `wasm-pack` is installed. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
 Then open the local URL printed by Vite (usually `http://localhost:5173`).
 
 Production build:
@@ -48,6 +50,7 @@ npm run preview
 | --- | --- |
 | `src/store/projectStore.ts` | Zustand project state: assets, clips, playhead, selection |
 | `src/engine/runtime.ts` | HTML media pool + canvas compositor |
+| `crates/kdcut-core` | Rust/Wasm timeline engine; TypeScript fallback if the module cannot load |
 | `src/lib/media.ts` | Local file import, metadata probing, object URLs |
 | `src/lib/idb.ts` | IndexedDB blob storage (files never leave the device) |
 | `src/lib/exportTimeline.ts` | Real-time client-side export |

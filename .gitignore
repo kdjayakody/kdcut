@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 dev-dist
+/target
+/src/engine/pkg
+crates/kdcut-core/pkg
 
 # Editor directories and files
 .vscode/*

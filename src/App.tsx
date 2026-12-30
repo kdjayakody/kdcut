@@ -13,6 +13,7 @@ import { UpdateNotice } from './components/UpdateNotice'
 import { Timeline, type TimelineHandle } from './components/Timeline'
 import { listRecoveryEntries, markSessionActive, markSessionClean, wasUncleanShutdown, type RecoveryEntry } from './lib/recovery'
 import { useLayoutMode } from './lib/useLayoutMode'
+import { loadEngineCore } from './engine/core'
 import { useProjectStore } from './store/projectStore'
 
 export default function App() {
@@ -63,6 +64,10 @@ export default function App() {
     window.addEventListener('pagehide', onHide)
     return () => window.removeEventListener('pagehide', onHide)
   }, [hydrate])
+
+  useEffect(() => {
+    void loadEngineCore()
+  }, [])
 
   useLayoutEffect(() => {
     if (!phone) {
