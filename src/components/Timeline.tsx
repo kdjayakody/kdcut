@@ -34,6 +34,10 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const playhead = useProjectStore((state) => state.playhead)
   const pxPerSecond = useProjectStore((state) => state.pxPerSecond)
   const setPxPerSecond = useProjectStore((state) => state.setPxPerSecond)
+  const zoomMode = useProjectStore((state) => state.zoomMode)
+  const setZoomMode = useProjectStore((state) => state.setZoomMode)
+  const timelineScrollLeft = useProjectStore((state) => state.timelineScrollLeft)
+  const setTimelineScrollLeft = useProjectStore((state) => state.setTimelineScrollLeft)
   const selectedClipId = useProjectStore((state) => state.selectedClipId)
   const selectedClipIds = useProjectStore((state) => state.selectedClipIds)
   const selectClip = useProjectStore((state) => state.selectClip)
@@ -111,17 +115,16 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
 
   const minimumZoom = Math.min(20, 200 / totalDuration, pxPerSecond)
   const pendingScroll = useRef<number | null>(null)
-  const zoomMode = useRef<'initial' | 'fit' | 'manual'>('initial')
   const setManualZoom = useCallback((value: number, minimum: number) => {
-    zoomMode.current = 'manual'
+    setZoomMode('manual')
     setPxPerSecond(value, minimum)
-  }, [setPxPerSecond])
+  }, [setPxPerSecond, setZoomMode])
   const zoomBy = useCallback((steps: number, clientX?: number) => {
     const el = scrollRef.current
     if (!el) return
     const { pxPerSecond: zoom, playhead } = useProjectStore.getState()
     const next = clamp(zoom * 1.25 ** steps, minimumZoom, maxTimelineZoom())
-    zoomMode.current = 'manual'
+    setZoomMode('manual')
     if (next === zoom) return
 
     // Sticky labels and empty space past the project have no time under the pointer.
@@ -133,7 +136,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     }
     pendingScroll.current = zoomScrollLeft(anchor, zoom, next, el.scrollLeft, el.clientWidth - labelWidth)
     setPxPerSecond(next, minimumZoom)
-  }, [labelWidth, minimumZoom, setPxPerSecond, totalDuration])
+  }, [labelWidth, minimumZoom, setPxPerSecond, setZoomMode, totalDuration])
 
   useImperativeHandle(ref, () => ({ zoomAtPlayhead: zoomBy }), [zoomBy])
 
@@ -213,7 +216,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const laneWidth = Math.max(totalDuration * pxPerSecond + 240, lastTick * pxPerSecond + 40, 800)
 
   const fitToScreen = useCallback(() => {
-    zoomMode.current = 'fit'
+    setZoomMode('fit')
     const containerWidth = scrollRef.current?.clientWidth ?? 800
     const available = Math.max(200, containerWidth - labelWidth - 32)
     if (innerRef.current) innerRef.current.style.minWidth = ''
@@ -221,20 +224,30 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     if (scrollRef.current) {
       scrollRef.current.scrollLeft = 0
     }
-  }, [labelWidth, minimumZoom, setPxPerSecond, totalDuration])
+  }, [labelWidth, minimumZoom, setPxPerSecond, setZoomMode, totalDuration])
 
   const hasClips = clips.length > 0
   useEffect(() => {
     // The initial phone layout fits automatically. Thereafter only an adaptive
     // fit (including the Fit button) tracks viewport changes; explicit zoom wins.
     const refit = () => {
-      if (!hasClips || zoomMode.current === 'manual') return
-      if (zoomMode.current === 'fit' || layoutMode === 'phone') fitToScreen()
+      if (!hasClips || zoomMode === 'manual') return
+      if (zoomMode === 'fit' || layoutMode === 'phone') fitToScreen()
     }
     refit()
     window.addEventListener('resize', refit)
     return () => window.removeEventListener('resize', refit)
-  }, [fitToScreen, hasClips, layoutMode])
+  }, [fitToScreen, hasClips, layoutMode, zoomMode])
+
+  const restoredScroll = useRef(false)
+  const scrollSaveTimer = useRef(0)
+  useLayoutEffect(() => {
+    if (restoredScroll.current) return
+    const el = scrollRef.current
+    if (!el) return
+    restoredScroll.current = true
+    if (timelineScrollLeft > 0) el.scrollLeft = timelineScrollLeft
+  }, [timelineScrollLeft])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -421,6 +434,9 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
         data-testid="timeline-scroll"
         onScroll={({ currentTarget }) => {
           currentTarget.style.setProperty('--timeline-scroll-left', `${currentTarget.scrollLeft}px`)
+          window.clearTimeout(scrollSaveTimer.current)
+          const left = currentTarget.scrollLeft
+          scrollSaveTimer.current = window.setTimeout(() => setTimelineScrollLeft(left), 200)
         }}
       >
         <div

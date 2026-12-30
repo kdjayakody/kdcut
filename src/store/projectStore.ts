@@ -14,7 +14,7 @@ import {
 } from '../lib/persist'
 import { nextEditPoint } from '../lib/editPoints'
 import { isPreviewRate, type PreviewRate } from '../lib/playback'
-import { maxTimelineZoom } from '../lib/layout'
+import { DEFAULT_PX_PER_SECOND, maxTimelineZoom } from '../lib/layout'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
@@ -137,6 +137,8 @@ interface EditorState {
   volume: number
   muted: boolean
   pxPerSecond: number
+  zoomMode: 'initial' | 'fit' | 'manual'
+  timelineScrollLeft: number
   hydrated: boolean
   busyLabel: string | null
   exportProgress: number | null
@@ -188,6 +190,8 @@ interface EditorState {
   hydrate: () => Promise<void>
   persist: () => void
   setPxPerSecond: (value: number, minimum?: number) => void
+  setZoomMode: (mode: 'initial' | 'fit' | 'manual') => void
+  setTimelineScrollLeft: (left: number) => void
   setBusyLabel: (label: string | null) => void
   setExportProgress: (progress: number | null) => void
   setStatusMessage: (message: string | null) => void
@@ -203,6 +207,9 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     clips: state.clips,
     tracks: state.tracks,
     markers: state.markers,
+    pxPerSecond: state.pxPerSecond,
+    zoomMode: state.zoomMode === 'fit' ? 'fit' : 'manual',
+    timelineScrollLeft: state.timelineScrollLeft,
   }
 }
 
@@ -273,7 +280,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   loopPlayback: false,
   volume: 1,
   muted: false,
-  pxPerSecond: 80,
+  pxPerSecond: DEFAULT_PX_PER_SECOND,
+  zoomMode: 'initial',
+  timelineScrollLeft: 0,
   hydrated: false,
   busyLabel: null,
   exportProgress: null,
@@ -1238,6 +1247,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
       past: history?.past ?? [],
       future: history?.future ?? [],
+      pxPerSecond: snapshot.pxPerSecond
+        ? clamp(snapshot.pxPerSecond, 1, maxTimelineZoom())
+        : DEFAULT_PX_PER_SECOND,
+      zoomMode: snapshot.zoomMode ?? 'initial',
+      timelineScrollLeft: snapshot.timelineScrollLeft ?? 0,
       hydrated: true,
       statusMessage: assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,
     })
@@ -1249,7 +1263,21 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ saveFailed: !saved })
   },
 
-  setPxPerSecond: (value, minimum = 20) => set({ pxPerSecond: clamp(value, minimum, maxTimelineZoom()) }),
+  setPxPerSecond: (value, minimum = 20) => {
+    set({ pxPerSecond: clamp(value, minimum, maxTimelineZoom()) })
+    get().persist()
+  },
+  setZoomMode: (zoomMode) => {
+    if (get().zoomMode === zoomMode) return
+    set({ zoomMode })
+    get().persist()
+  },
+  setTimelineScrollLeft: (timelineScrollLeft) => {
+    const next = Math.max(0, timelineScrollLeft)
+    if (get().timelineScrollLeft === next) return
+    set({ timelineScrollLeft: next })
+    get().persist()
+  },
 
   setBusyLabel: (busyLabel) => set({ busyLabel }),
   setExportProgress: (exportProgress) => set({ exportProgress }),

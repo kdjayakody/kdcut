@@ -33,6 +33,7 @@ describe('timeline fit on viewport resize', () => {
     useProjectStore.setState({
       clips: [clip], tracks: DEFAULT_TRACKS, markers: [], selectedClipIds: [],
       selectedClipId: null, selectedMarkerId: null, playhead: 0, pxPerSecond: 80,
+      zoomMode: 'initial', timelineScrollLeft: 0,
       past: [], future: [],
     })
     host = document.createElement('div')

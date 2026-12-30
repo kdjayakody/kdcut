@@ -50,6 +50,17 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
       parsed.height = PROJECT_HEIGHT
     }
     if (typeof parsed.projectName !== 'string') parsed.projectName = 'Untitled project'
+    if (parsed.pxPerSecond !== undefined) {
+      const zoom = typeof parsed.pxPerSecond === 'string' ? Number(parsed.pxPerSecond) : parsed.pxPerSecond
+      parsed.pxPerSecond = Number.isFinite(zoom) && zoom > 0 ? zoom : undefined
+    }
+    if (parsed.zoomMode !== 'fit' && parsed.zoomMode !== 'manual') delete parsed.zoomMode
+    if (parsed.timelineScrollLeft !== undefined) {
+      const left = typeof parsed.timelineScrollLeft === 'string'
+        ? Number(parsed.timelineScrollLeft)
+        : parsed.timelineScrollLeft
+      parsed.timelineScrollLeft = Number.isFinite(left) && left >= 0 ? left : undefined
+    }
     for (const clip of parsed.clips) {
       const start = typeof clip.start === 'string' ? Number(clip.start) : clip.start
       clip.start = Number.isFinite(start) && start >= 0 ? start : 0

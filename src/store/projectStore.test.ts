@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as demo from '../lib/demo'
 import * as idb from '../lib/idb'
 import * as media from '../lib/media'
-import { loadProjectSnapshot } from '../lib/persist'
+import { loadProjectSnapshot, saveProjectSnapshot } from '../lib/persist'
 import * as wav from '../lib/wav'
 import { DEFAULT_TRACKS, selectInspectorClip, useProjectStore } from './projectStore'
 import { MIN_CLIP_DURATION, type MediaAsset, type TimelineClip } from '../types'
@@ -355,6 +355,34 @@ it('wraps playback only at the endpoints, not at adjacent scrub steps', () => {
   setPlayhead(0.01)
   shuttleBackward()
   expect(useProjectStore.getState().playhead).toBe(0.01)
+})
+
+it('saves manual zoom without adding undo history and restores it', async () => {
+  seedStore([sampleVideoAsset], [sampleVideoClip])
+  const before = useProjectStore.getState().past.length
+  useProjectStore.getState().setZoomMode('manual')
+  useProjectStore.getState().setPxPerSecond(160, 20)
+  expect(useProjectStore.getState().past).toHaveLength(before)
+  expect(loadProjectSnapshot()).toMatchObject({ pxPerSecond: 160, zoomMode: 'manual' })
+
+  const saved = loadProjectSnapshot()
+  expect(saved?.pxPerSecond).toBe(160)
+  expect(saved?.zoomMode).toBe('manual')
+})
+
+it('loads older projects without zoom fields', () => {
+  saveProjectSnapshot({
+    version: 1,
+    projectName: 'Old',
+    width: 1280,
+    height: 720,
+    assets: [],
+    clips: [],
+    tracks: DEFAULT_TRACKS,
+  })
+  const saved = loadProjectSnapshot()
+  expect(saved?.pxPerSecond).toBeUndefined()
+  expect(saved?.zoomMode).toBeUndefined()
 })
 
 it('allows long timeline fit scales and respects both zoom bounds', () => {

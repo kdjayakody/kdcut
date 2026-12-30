@@ -61,6 +61,9 @@ export interface ProjectSnapshot {
   clips: TimelineClip[]
   tracks: Track[]
   markers?: TimelineMarker[]
+  pxPerSecond?: number
+  zoomMode?: 'fit' | 'manual'
+  timelineScrollLeft?: number
 }
 
 export interface AspectPreset {
