@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
+import { QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
+import { extensionForMime, pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
+import { ExportDialog } from './ExportDialog'
 import { Icon } from './Icon'
 
 export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boolean; onShowHistory?: () => void; onShowUndoHistory?: () => void }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -91,8 +95,9 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     }
   }
 
-  const onExport = async () => {
+  const onExport = async (settings?: ExportSettings) => {
     setExportMenuOpen(false)
+    setExportDialogOpen(false)
     if (clips.length === 0) {
       setStatusMessage('Add clips to the timeline before exporting.')
       return
@@ -103,17 +108,23 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
     try {
       const rangeStart = inPoint ?? 0
       const rangeEnd = outPoint ?? duration()
+      const size = settings
+        ? resolveExportSize(settings.resolution, width, height)
+        : { width, height }
+      const mimeType = pickRecorderMimeType()
       const result = await exportTimeline({
         clips,
         assets,
-        width,
-        height,
+        width: size.width,
+        height: size.height,
         duration: Math.max(0.1, rangeEnd - rangeStart),
         startTime: rangeStart,
-        frameRate,
+        frameRate: settings?.frameRate ?? frameRate,
         volume,
         muted,
         tracks,
+        videoBitsPerSecond: settings ? QUALITY_BITRATES[settings.quality] : undefined,
+        fileName: settings ? sanitizeExportFileName(settings.fileName, extensionForMime(mimeType || 'video/webm')) : undefined,
         onProgress: setExportProgress,
       })
       downloadBlob(result.blob, result.filename)
@@ -244,7 +255,10 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
                 className="export-menu-item"
                 role="menuitem"
                 data-testid="export-video-option"
-                onClick={() => void onExport()}
+                onClick={() => {
+                  setExportMenuOpen(false)
+                  setExportDialogOpen(true)
+                }}
               >
                 <span className="export-menu-title">Export video</span>
                 <span className="export-menu-hint">
@@ -289,6 +303,15 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
           ) : null}
         </div>
       </div>
+      <ExportDialog
+        open={exportDialogOpen}
+        projectName={projectName}
+        projectWidth={width}
+        projectHeight={height}
+        duration={Math.max(0.1, (outPoint ?? duration()) - (inPoint ?? 0))}
+        onClose={() => setExportDialogOpen(false)}
+        onExport={(settings) => void onExport(settings)}
+      />
     </header>
   )
 }

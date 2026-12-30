@@ -30,6 +30,8 @@ export interface ExportOptions {
   tracks?: import('../types').Track[]
   frameRate?: number
   startTime?: number
+  videoBitsPerSecond?: number
+  fileName?: string
   onProgress: (progress: number) => void
 }
 
@@ -172,7 +174,7 @@ export async function exportTimeline(
     canvasStream = canvas.captureStream(Math.max(1, Math.round(frameRate)))
     const mixed = new MediaStream([...canvasStream.getVideoTracks(), ...audioMix.tracks])
 
-    recorder = new MediaRecorder(mixed, { mimeType, videoBitsPerSecond: 6_000_000 })
+    recorder = new MediaRecorder(mixed, { mimeType, videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000 })
     const chunks: Blob[] = []
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data)
@@ -222,7 +224,10 @@ export async function exportTimeline(
     exportRuntime.sync(options.clips, options.assets, startTime + duration, false, options.volume, options.muted, 1, options.tracks ?? [])
     recorder.stop()
     const blob = await finished
-    const filename = `kdcut-export.${extensionForMime(mimeType)}`
+    const extension = extensionForMime(mimeType)
+    const filename = options.fileName
+      ? `${options.fileName.replace(/\.[a-z0-9]+$/i, '')}.${extension}`
+      : `kdcut-export.${extension}`
     return { blob, filename }
   } finally {
     if (recorder && recorder.state !== 'inactive') {

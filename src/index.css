@@ -1341,6 +1341,39 @@ input[type="range"]::-moz-range-thumb {
   background: var(--accent);
 }
 
+.export-dialog-form {
+  display: grid;
+  gap: 12px;
+}
+
+.export-dialog-form select,
+.export-dialog-form input {
+  width: 100%;
+  min-height: var(--control);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  padding: 0 8px;
+}
+
+.export-estimate {
+  margin: 0;
+  color: var(--muted);
+}
+
+.export-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .export-dialog {
+    width: min(100%, 100vw - 16px);
+  }
+}
+
 /* Shortcuts dialog */
 
 .modal-backdrop {

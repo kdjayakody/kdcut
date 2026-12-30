@@ -1,0 +1,143 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import {
+  EXPORT_FRAME_RATES,
+  EXPORT_QUALITIES,
+  EXPORT_RESOLUTIONS,
+  estimateExportBytes,
+  formatByteSize,
+  loadExportSettings,
+  resolveExportSize,
+  saveExportSettings,
+  type ExportSettings,
+} from '../lib/exportSettings'
+
+export function ExportDialog({
+  open,
+  projectName,
+  projectWidth,
+  projectHeight,
+  duration,
+  onClose,
+  onExport,
+}: {
+  open: boolean
+  projectName: string
+  projectWidth: number
+  projectHeight: number
+  duration: number
+  onClose: () => void
+  onExport: (settings: ExportSettings) => void
+}) {
+  const titleId = useId()
+  const firstFieldRef = useRef<HTMLSelectElement>(null)
+  const [settings, setSettings] = useState<ExportSettings>(() => loadExportSettings(projectName))
+
+  useEffect(() => {
+    if (!open) return
+    setSettings(loadExportSettings(projectName))
+    firstFieldRef.current?.focus()
+  }, [open, projectName])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
+  if (!open) return null
+
+  const size = resolveExportSize(settings.resolution, projectWidth, projectHeight)
+  const estimate = estimateExportBytes(duration, settings.quality)
+
+  return (
+    <div className="modal-backdrop" data-testid="export-dialog-backdrop">
+      <div
+        className="modal-card export-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid="export-dialog"
+      >
+        <div className="modal-header">
+          <h2 id={titleId}>Export video</h2>
+          <button type="button" className="btn btn-quiet" onClick={onClose} aria-label="Close export settings">
+            Close
+          </button>
+        </div>
+        <form
+          className="export-dialog-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            saveExportSettings(settings)
+            onExport(settings)
+          }}
+        >
+          <label className="field" htmlFor="export-resolution">
+            Resolution
+            <select
+              ref={firstFieldRef}
+              id="export-resolution"
+              name="export-resolution"
+              value={settings.resolution}
+              onChange={(event) => setSettings({ ...settings, resolution: event.target.value as ExportSettings['resolution'] })}
+            >
+              {EXPORT_RESOLUTIONS.map((item) => (
+                <option key={item} value={item}>
+                  {item === 'project' ? `Project (${projectWidth}×${projectHeight})` : item.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field" htmlFor="export-fps">
+            Frame rate
+            <select
+              id="export-fps"
+              name="export-fps"
+              value={settings.frameRate}
+              onChange={(event) => setSettings({ ...settings, frameRate: Number(event.target.value) as ExportSettings['frameRate'] })}
+            >
+              {EXPORT_FRAME_RATES.map((rate) => (
+                <option key={rate} value={rate}>{rate} fps</option>
+              ))}
+            </select>
+          </label>
+          <label className="field" htmlFor="export-quality">
+            Quality
+            <select
+              id="export-quality"
+              name="export-quality"
+              value={settings.quality}
+              onChange={(event) => setSettings({ ...settings, quality: event.target.value as ExportSettings['quality'] })}
+            >
+              {EXPORT_QUALITIES.map((quality) => (
+                <option key={quality} value={quality}>{quality}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field" htmlFor="export-filename">
+            File name
+            <input
+              id="export-filename"
+              name="export-filename"
+              value={settings.fileName}
+              onChange={(event) => setSettings({ ...settings, fileName: event.target.value })}
+            />
+          </label>
+          <p className="export-estimate" data-testid="export-estimate">
+            {size.width}×{size.height} · about {formatByteSize(estimate)}
+          </p>
+          <div className="export-dialog-actions">
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn btn-primary" data-testid="export-dialog-submit">Export</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
