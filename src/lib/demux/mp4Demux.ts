@@ -243,6 +243,33 @@ function mdhdTimescale(view: DataView, box: Box): { timescale: number; duration:
   return { timescale: view.getUint32(start + 12), duration: view.getUint32(start + 16) }
 }
 
+/** Media time, in media timescale units, where the track's first edit starts. */
+function editStartMediaTime(bytes: Uint8Array, trak: Box): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const trakBody = payload(trak)
+  const elst = findPath(bytes, trakBody.start, trakBody.end, ['edts', 'elst'])
+  if (!elst) return 0
+  const start = elst.start + elst.header
+  const version = view.getUint8(start)
+  const count = view.getUint32(start + 4)
+  let offset = start + 8
+  for (let i = 0; i < count; i += 1) {
+    let mediaTime: number
+    if (version === 1) {
+      if (offset + 20 > elst.end) break
+      mediaTime = Number(view.getBigInt64(offset + 8))
+      offset += 20
+    } else {
+      if (offset + 12 > elst.end) break
+      mediaTime = view.getInt32(offset + 4)
+      offset += 12
+    }
+    // media_time -1 is an empty edit (a delay); the next entry starts the media.
+    if (mediaTime >= 0) return mediaTime
+  }
+  return 0
+}
+
 function parseTrack(bytes: Uint8Array, trak: Box): DemuxVideoTrack | DemuxAudioTrack | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const trakBody = payload(trak)
@@ -292,6 +319,13 @@ function parseTrack(bytes: Uint8Array, trak: Box): DemuxVideoTrack | DemuxAudioT
       data: bytes.slice(offset, offset + sizes[i]),
     })
     dts += deltas[i]
+  }
+
+  // Honour the edit list so timestamps match what players and media elements show.
+  const editStart = editStartMediaTime(bytes, trak)
+  if (editStart > 0) {
+    const shiftUs = Math.round((editStart / timescale) * 1_000_000)
+    for (const sample of samples) sample.timestampUs -= shiftUs
   }
 
   const stsdBody = payload(stsd)

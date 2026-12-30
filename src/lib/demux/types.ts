@@ -32,19 +32,15 @@ export interface DemuxedMedia {
 
 export function findSampleIndex(samples: DemuxSample[], timeUs: number): number {
   if (samples.length === 0) return -1
-  let low = 0
-  let high = samples.length - 1
-  let best = 0
-  while (low <= high) {
-    const mid = (low + high) >> 1
-    if (samples[mid].timestampUs <= timeUs) {
-      best = mid
-      low = mid + 1
-    } else {
-      high = mid - 1
-    }
+  // MP4 samples stay in decode order, which differs from presentation order when the stream has B-frames.
+  let best = -1
+  let earliest = 0
+  for (let i = 0; i < samples.length; i += 1) {
+    const ts = samples[i].timestampUs
+    if (ts < samples[earliest].timestampUs) earliest = i
+    if (ts <= timeUs && (best < 0 || ts > samples[best].timestampUs)) best = i
   }
-  return best
+  return best >= 0 ? best : earliest
 }
 
 export function keyframeIndexAtOrBefore(samples: DemuxSample[], index: number): number {
