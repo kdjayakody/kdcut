@@ -160,6 +160,9 @@ export async function exportTimeline(
 
   try {
     exportRuntime.sync(options.clips, options.assets, startTime, false, options.volume, options.muted, 1, options.tracks ?? [])
+    await exportRuntime.waitForFrame(options.clips, options.assets, startTime)
+    // Draw once so reversed clips have a decoded frame cached before playback starts seeking.
+    exportRuntime.draw(ctx, options.clips, options.assets, startTime, options.width, options.height, options.tracks ?? [])
     const mixedTracks = await exportRuntime.captureMixedAudio()
     audioMix = mixedTracks.length > 0
       ? { tracks: mixedTracks, cleanup: () => undefined }

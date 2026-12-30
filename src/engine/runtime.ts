@@ -48,6 +48,8 @@ export class MediaRuntime {
   private videos = new Map<string, HTMLVideoElement>()
   private audios = new Map<string, HTMLAudioElement>()
   private images = new Map<string, HTMLImageElement>()
+  /** Last decoded frame per video clip, drawn while a seek is in flight (reversed clips seek every frame). */
+  private lastFrames = new Map<string, HTMLCanvasElement>()
   private audioCtx: AudioContext | null = null
   private graphs = new Map<string, ClipAudioGraph>()
   private master: GainNode | null = null
@@ -304,11 +306,19 @@ export class MediaRuntime {
 
       if (clip.kind === 'video') {
         const video = this.videos.get(clip.id)
-        if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        if (video && video.readyState >= 2 && video.videoWidth > 0 && !video.seeking) {
           drawTransformed(ctx, video, video.videoWidth, video.videoHeight, clip, width, height)
+          this.rememberFrame(clip.id, video)
         } else {
-          ctx.fillStyle = '#111827'
-          ctx.fillRect(0, 0, width, height)
+          const cached = this.lastFrames.get(clip.id)
+          if (cached && cached.width > 0 && cached.height > 0) {
+            drawTransformed(ctx, cached, cached.width, cached.height, clip, width, height)
+          } else if (video && video.readyState >= 2 && video.videoWidth > 0) {
+            drawTransformed(ctx, video, video.videoWidth, video.videoHeight, clip, width, height)
+          } else {
+            ctx.fillStyle = '#111827'
+            ctx.fillRect(0, 0, width, height)
+          }
         }
       }
 
@@ -420,6 +430,26 @@ export class MediaRuntime {
     }
   }
 
+  private rememberFrame(clipId: string, video: HTMLVideoElement): void {
+    if (typeof document === 'undefined' || video.videoWidth <= 0 || video.videoHeight <= 0) return
+    let canvas = this.lastFrames.get(clipId)
+    if (!canvas) {
+      canvas = document.createElement('canvas')
+      this.lastFrames.set(clipId, canvas)
+    }
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+    }
+    const cacheCtx = canvas.getContext('2d')
+    if (!cacheCtx) return
+    try {
+      cacheCtx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    } catch {
+      // Keep the previous cached frame if the current frame cannot be copied.
+    }
+  }
+
   getMediaElements(): Array<HTMLMediaElement> {
     return [...this.videos.values(), ...this.audios.values()]
   }
@@ -438,6 +468,7 @@ export class MediaRuntime {
     this.videos.clear()
     this.audios.clear()
     this.images.clear()
+    this.lastFrames.clear()
     this.graphs.clear()
     this.streamDest = null
     this.master = null
