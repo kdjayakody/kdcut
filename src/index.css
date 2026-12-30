@@ -1089,13 +1089,6 @@ input[type="range"]::-moz-range-thumb {
   visibility: visible;
 }
 
-.clip.narrow .clip-fade-handle {
-  top: auto;
-  bottom: 2px;
-  width: 9px;
-  height: 9px;
-}
-
 .playhead {
   position: absolute;
   top: 0;
@@ -1181,8 +1174,12 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="phone"] .update-notice {
+  /* Keep the notice off the timeline, which fills the bottom of the phone layout. */
+  top: 62px;
   right: 10px;
-  bottom: calc(var(--dock) + 10px + env(safe-area-inset-bottom));
+  bottom: auto;
+  left: 10px;
+  max-width: none;
 }
 
 .spinner {
@@ -1531,8 +1528,11 @@ input[type="range"]::-moz-range-thumb {
   }
 
   .clip-fade-handle {
-    width: 18px;
-    height: 18px;
+    /* Sit along the bottom edge so the touch-sized handles do not cover the clip label. */
+    top: auto;
+    bottom: 1px;
+    width: 14px;
+    height: 14px;
   }
 
   .clip.narrow .clip-fade-handle {
