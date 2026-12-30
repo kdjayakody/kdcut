@@ -231,7 +231,7 @@ export function Preview() {
 
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing])
+  }, [playing, clips])
 
   const clipDuration = duration()
   const totalDuration = Math.max(clipDuration, seekLimit())
