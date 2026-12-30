@@ -10,6 +10,10 @@ startServiceWorker()
 
 window.addEventListener('unhandledrejection', (event) => {
   const reason = event.reason instanceof Error ? event.reason.message : 'Something went wrong'
+  if (/VideoDecoder|decode\(|key frame is required|Aborted due to reset/i.test(reason)) {
+    event.preventDefault()
+    return
+  }
   useProjectStore.getState().setStatusMessage(reason)
 })
 
