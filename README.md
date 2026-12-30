@@ -22,7 +22,7 @@ KDCut is a lightweight non-linear editor that runs entirely in your browser. Imp
 - Multi-track timeline: video/image, text overlay, and audio
 - Clip select, drag-to-move, trim handles, split at playhead, and delete
 - Inspector for start time, trim in/out, volume, opacity, and text styling
-- Client-side export with `canvas.captureStream()` + `MediaRecorder` and a progress bar
+- Client-side export with WebCodecs (frame-accurate MP4 or WebM) and a MediaRecorder fallback
 - Local project restore via `localStorage` + IndexedDB
 - Installable PWA that keeps working offline after the first load
 
@@ -53,7 +53,7 @@ npm run preview
 | `crates/kdcut-core` | Rust/Wasm timeline engine; TypeScript fallback if the module cannot load |
 | `src/lib/media.ts` | Local file import, metadata probing, object URLs |
 | `src/lib/idb.ts` | IndexedDB blob storage (files never leave the device) |
-| `src/lib/exportTimeline.ts` | Real-time client-side export |
+| `src/lib/exportTimeline.ts` | Frame-accurate WebCodecs export, with a MediaRecorder fallback |
 | `src/components/*` | Studio layout: media bin, preview, inspector, timeline |
 
 Vite uses `base: "/"` for local development and `base: "/kdcut/"` in GitHub Actions so the production build deploys cleanly to GitHub Pages.

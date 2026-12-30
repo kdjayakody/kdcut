@@ -3,7 +3,7 @@ import { muxVp8Webm, type MuxedFrame } from './webmMuxer'
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 
 export function drawDemoFrame(
-  ctx: CanvasRenderingContext2D,
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   time: number,
   width: number,
   height: number,

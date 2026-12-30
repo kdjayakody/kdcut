@@ -4,7 +4,7 @@ import { estimateAnimationBytes, exportAnimatedGif, exportAnimatedWebp } from '.
 import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { defaultExportFileName, formatByteSize, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
-import { extensionForMime, pickRecorderMimeType } from '../lib/mime'
+import { pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
 import { ExportDialog } from './ExportDialog'
@@ -128,7 +128,10 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         muted,
         tracks,
         videoBitsPerSecond: settings ? QUALITY_BITRATES[settings.quality] : undefined,
-        fileName: settings ? sanitizeExportFileName(settings.fileName, extensionForMime(mimeType || 'video/webm')) : undefined,
+        container: settings?.container ?? (mimeType.includes('mp4') ? 'mp4' : 'webm'),
+        fileName: settings
+          ? sanitizeExportFileName(settings.fileName, settings.container)
+          : undefined,
         onProgress: setExportProgress,
       })
       downloadBlob(result.blob, result.filename)

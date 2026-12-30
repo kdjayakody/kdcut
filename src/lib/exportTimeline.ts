@@ -1,6 +1,9 @@
 import { MediaRuntime, mediaRuntime } from '../engine/runtime'
+import { canUseWebCodecsExport, type ExportContainer } from './codecSupport'
 import { extensionForMime, pickRecorderMimeType } from './mime'
 import { formatTimecode } from './time'
+import { exportTimelineWebCodecs } from './webcodecsExport'
+import { runExportInWorker } from './exportWorkerClient'
 import type { MediaAsset, TimelineClip } from '../types'
 
 export type FrameFormat = 'png' | 'jpeg'
@@ -32,6 +35,8 @@ export interface ExportOptions {
   startTime?: number
   videoBitsPerSecond?: number
   fileName?: string
+  container?: ExportContainer
+  signal?: AbortSignal
   onProgress: (progress: number) => void
 }
 
@@ -138,7 +143,7 @@ async function createMixedAudioTracks(elements: HTMLMediaElement[]): Promise<Aud
   }
 }
 
-export async function exportTimeline(
+async function exportTimelineMediaRecorder(
   options: ExportOptions,
 ): Promise<{ blob: Blob; filename: string }> {
   const mimeType = pickRecorderMimeType()
@@ -189,8 +194,12 @@ export async function exportTimeline(
     recorder.start(100)
 
     const started = performance.now()
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const tick = (now: number) => {
+        if (options.signal?.aborted) {
+          reject(new Error('Export cancelled'))
+          return
+        }
         const playhead = Math.min(startTime + duration, startTime + (now - started) / 1000)
         exportRuntime.sync(
           options.clips,
@@ -241,6 +250,66 @@ export async function exportTimeline(
     audioMix.cleanup()
     exportRuntime.dispose()
   }
+}
+
+export async function exportTimeline(
+  options: ExportOptions,
+): Promise<{ blob: Blob; filename: string }> {
+  const container = options.container ?? 'webm'
+  if (await canUseWebCodecsExport(container)) {
+    try {
+      return await runExportInWorker({
+        clips: options.clips,
+        assets: options.assets,
+        tracks: options.tracks ?? [],
+        width: options.width,
+        height: options.height,
+        duration: Math.max(options.duration, 0.1),
+        startTime: Math.max(0, options.startTime ?? 0),
+        frameRate: options.frameRate ?? 30,
+        volume: options.volume,
+        muted: options.muted,
+        container,
+        videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
+        fileName: options.fileName,
+        signal: options.signal,
+        onProgress: options.onProgress,
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Export cancelled') throw error
+      try {
+        return await exportTimelineWebCodecs({
+          clips: options.clips,
+          assets: options.assets,
+          tracks: options.tracks ?? [],
+          width: options.width,
+          height: options.height,
+          duration: Math.max(options.duration, 0.1),
+          startTime: Math.max(0, options.startTime ?? 0),
+          frameRate: options.frameRate ?? 30,
+          volume: options.volume,
+          muted: options.muted,
+          container,
+          videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
+          fileName: options.fileName,
+          signal: options.signal,
+          onProgress: options.onProgress,
+        })
+      } catch (fallbackError) {
+        if (fallbackError instanceof Error && fallbackError.message === 'Export cancelled') throw fallbackError
+        // Fall back to the real-time MediaRecorder path when WebCodecs encoding fails.
+      }
+    }
+  }
+  const recorded = await exportTimelineMediaRecorder(options)
+  if (options.fileName) {
+    const extension = recorded.filename.split('.').pop() || 'webm'
+    return {
+      blob: recorded.blob,
+      filename: `${options.fileName.replace(/\.[a-z0-9]+$/i, '')}.${extension}`,
+    }
+  }
+  return recorded
 }
 
 function stripControlChars(value: string): string {
