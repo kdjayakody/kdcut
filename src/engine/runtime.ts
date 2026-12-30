@@ -7,11 +7,15 @@ import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../li
 import { clipPreservePitch, clipSpeed } from '../lib/clipSpeed'
 import { timeStretchBuffer } from '../lib/timeStretch'
 import { sourceTimeForClip } from '../lib/transform'
-import { clipMixGain } from '../lib/audioMixGraph'
+import { clipMixGain, duckingGain } from '../lib/audioMixGraph'
+import { processClipBuffer } from '../lib/mixTimelineAudio'
+import { voiceActive } from '../lib/audioDsp'
 import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
 interface ClipAudioGraph {
   source: MediaElementAudioSourceNode
+  /** Gain directly after the media source; processed preview audio connects here. */
+  entry: GainNode
   gain: GainNode
   mode: ChannelMode
   mapped: AudioNode
@@ -22,6 +26,14 @@ interface ReverseVoice {
   source: AudioBufferSourceNode
   startedAt: number
   offset: number
+}
+
+interface EffectVoice {
+  source: AudioBufferSourceNode
+  startedAt: number
+  offset: number
+  rate: number
+  key: string
 }
 
 function disposeMediaElement(el: HTMLMediaElement): void {
@@ -53,6 +65,11 @@ export class MediaRuntime {
   private reverseVoices = new Map<string, ReverseVoice>()
   private transitions: TimelineTransition[] = []
   private composeOptions: ComposeOptions = {}
+  /** Clips whose media element audio is replaced by a processed buffer so preview matches export. */
+  private effectVoices = new Map<string, EffectVoice>()
+  private processedBuffers = new Map<string, { key: string; buffer: AudioBuffer }>()
+  private detachedSources = new Map<string, AudioNode>()
+  private detachedElements = new Map<string, { element: HTMLMediaElement; muted: boolean }>()
 
   private ensureClipMedia(clip: TimelineClip, asset: MediaAsset): void {
     if (asset.kind === 'video') {
@@ -167,19 +184,22 @@ export class MediaRuntime {
     const effects = effectKey(clip.eq, clip.compressor)
     if (existing && existing.mode === mode && existing.effects === effects) return existing
     if (existing) {
-      try { existing.mapped.disconnect() } catch { /* already disconnected */ }
+      try { existing.entry.disconnect() } catch { /* already disconnected */ }
       try { existing.gain.disconnect() } catch { /* already disconnected */ }
     }
     try {
       const source = existing?.source ?? ctx.createMediaElementSource(element)
-      const mapped = connectChannelMode(ctx, source, mode)
+      const entry = existing?.entry ?? ctx.createGain()
+      try { source.disconnect() } catch { /* not connected yet */ }
+      source.connect(entry)
+      const mapped = connectChannelMode(ctx, entry, mode)
       const eqed = connectEq(ctx, mapped, clampEq(clip.eq))
       const compressed = connectCompressor(ctx, eqed, clip.compressor ?? DEFAULT_COMPRESSOR)
       const gain = ctx.createGain()
       compressed.connect(gain)
       const track = this.trackNodes.get(clip.trackId)
       gain.connect(track ?? this.master)
-      const graph = { source, gain, mode, mapped, effects }
+      const graph = { source, entry, gain, mode, mapped, effects }
       this.graphs.set(clip.id, graph)
       element.volume = 1
       return graph
@@ -294,6 +314,143 @@ export class MediaRuntime {
     }
   }
 
+
+  private clipNeedsProcessing(clip: TimelineClip): boolean {
+    const normalized = Number.isFinite(clip.normalizeGain) && clip.normalizeGain !== undefined && Math.abs(clip.normalizeGain - 1) > 1e-4
+    return voiceActive(clip.voice) || (clip.audioDenoise ?? 0) > 0.01 || normalized
+  }
+
+  private processedKey(clip: TimelineClip, asset: MediaAsset): string {
+    const speed = clipSpeed(clip)
+    const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4
+    return JSON.stringify([asset.id, Boolean(clip.reversed), keepPitch ? speed : 1, clip.voice ?? null, clip.audioDenoise ?? 0, clip.normalizeGain ?? 1])
+  }
+
+  private processedBuffer(clip: TimelineClip, asset: MediaAsset): AudioBuffer | null {
+    const ctx = this.audioCtx
+    const decoded = this.decoded.get(asset.id)
+    if (!ctx || !decoded) return null
+    const key = this.processedKey(clip, asset)
+    const cached = this.processedBuffers.get(clip.id)
+    if (cached && cached.key === key) return cached.buffer
+    let buffer = clip.reversed ? this.reversedBuffer(asset.id, decoded) : decoded
+    if (!buffer) return null
+    const speed = clipSpeed(clip)
+    if (clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4) buffer = timeStretchBuffer(ctx, buffer, speed)
+    const processed = processClipBuffer(ctx, buffer, clip)
+    this.processedBuffers.set(clip.id, { key, buffer: processed })
+    return processed
+  }
+
+  private stopEffectVoice(clipId: string): void {
+    const voice = this.effectVoices.get(clipId)
+    if (voice) {
+      try { voice.source.stop() } catch { /* already stopped */ }
+      try { voice.source.disconnect() } catch { /* already disconnected */ }
+      this.effectVoices.delete(clipId)
+    }
+    const mapped = this.detachedSources.get(clipId)
+    const graph = this.graphs.get(clipId)
+    if (mapped && graph) {
+      try { graph.source.connect(mapped) } catch { /* already connected */ }
+    }
+    if (mapped) this.detachedSources.delete(clipId)
+    const saved = this.detachedElements.get(clipId)
+    if (saved) {
+      saved.element.muted = saved.muted
+      this.detachedElements.delete(clipId)
+    }
+  }
+
+  private stopAllEffectVoices(): void {
+    for (const id of new Set([...this.effectVoices.keys(), ...this.detachedSources.keys()])) this.stopEffectVoice(id)
+  }
+
+  /** Returns true when the processed buffer voice is driving this clip's audio. */
+  private syncEffectVoice(
+    clip: TimelineClip,
+    asset: MediaAsset,
+    sourceTime: number,
+    playing: boolean,
+    graph: ClipAudioGraph | null,
+  ): boolean {
+    if (!playing || !graph || !this.audioCtx || !this.clipNeedsProcessing(clip)) {
+      this.stopEffectVoice(clip.id)
+      return false
+    }
+    const buffer = this.processedBuffer(clip, asset)
+    if (!buffer) {
+      void this.decodeAsset(asset)
+      this.stopEffectVoice(clip.id)
+      return false
+    }
+    if (this.detachedSources.get(clip.id) !== graph.entry) {
+      if (this.detachedSources.has(clip.id)) this.detachedSources.delete(clip.id)
+      try { graph.source.disconnect() } catch { /* already disconnected */ }
+      this.detachedSources.set(clip.id, graph.entry)
+      const element = this.videos.get(clip.id) ?? this.audios.get(clip.id)
+      if (element && !this.detachedElements.has(clip.id)) {
+        this.detachedElements.set(clip.id, { element, muted: element.muted })
+        element.muted = true
+      }
+    } else {
+      // Rebuilding the clip graph reconnects the media element, so keep it detached while the processed voice plays.
+      try { graph.source.disconnect(graph.entry) } catch { /* already disconnected */ }
+    }
+    const speed = clipSpeed(clip)
+    const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4
+    const rate = keepPitch ? 1 : speed
+    const offset = clip.reversed
+      ? reversedBufferOffset(buffer.duration, keepPitch ? sourceTime / speed : sourceTime)
+      : (keepPitch ? sourceTime / speed : sourceTime)
+    const key = this.processedKey(clip, asset)
+    const existing = this.effectVoices.get(clip.id)
+    if (existing) {
+      const elapsed = (this.audioCtx.currentTime - existing.startedAt) * existing.rate
+      if (existing.key === key && Math.abs(existing.offset + elapsed - offset) < 0.08) return true
+      try { existing.source.stop() } catch { /* already stopped */ }
+      try { existing.source.disconnect() } catch { /* already disconnected */ }
+      this.effectVoices.delete(clip.id)
+    }
+    try {
+      const source = this.audioCtx.createBufferSource()
+      source.buffer = buffer
+      source.playbackRate.value = rate
+      source.connect(graph.entry)
+      source.start(0, Math.min(Math.max(0, offset), Math.max(0, buffer.duration - 0.001)))
+      this.effectVoices.set(clip.id, { source, startedAt: this.audioCtx.currentTime, offset, rate, key })
+      return true
+    } catch {
+      return true
+    }
+  }
+
+  private duckFactor(clip: TimelineClip, clips: TimelineClip[], assets: Map<string, MediaAsset>, tracks: Track[], playhead: number): number {
+    const track = tracks.find((item) => item.id === clip.trackId)
+    if (!track || !(track.duck || track.role === 'music')) return 1
+    const voiceTracks = new Set(tracks.filter((item) => item.role === 'voice').map((item) => item.id))
+    if (voiceTracks.size === 0 || !tracks.some((item) => item.duck || item.role === 'music')) return 1
+    let energy = 0
+    let ready = true
+    for (const other of clips) {
+      if (!other.assetId || !voiceTracks.has(other.trackId)) continue
+      if (playhead < other.start || playhead >= other.start + other.duration) continue
+      const asset = assets.get(other.assetId)
+      if (!asset || asset.kind === 'image') continue
+      const buffer = this.decoded.get(asset.id)
+      if (!buffer) {
+        void this.decodeAsset(asset)
+        ready = false
+        continue
+      }
+      const sourceTime = other.trimIn + (playhead - other.start) * clipSpeed(other)
+      const index = Math.min(buffer.length - 1, Math.max(0, Math.round(sourceTime * buffer.sampleRate)))
+      energy = Math.max(energy, Math.abs(buffer.getChannelData(0)[index] ?? 0))
+    }
+    if (!ready) return 1
+    return duckingGain({ enabled: true, amount: 0.65, voiceEnergy: energy, threshold: 0.03 })
+  }
+
   private attachMeter(ctx: AudioContext, input: AudioNode): void {
     this.meterSplit = ctx.createChannelSplitter(2)
     this.analyserL = ctx.createAnalyser()
@@ -352,6 +509,7 @@ export class MediaRuntime {
       const localTime = sourceTimeForClip(clip, playhead)
       const active = playhead >= clip.start && playhead < clip.start + clip.duration
       const volume = clipMixGain(clip, clips, playhead, tracks, transitions, masterVolume, muted)
+        * this.duckFactor(clip, clips, assetMap, tracks, playhead)
 
       if (asset.kind === 'video') {
         const video = this.videos.get(clip.id)
@@ -383,11 +541,14 @@ export class MediaRuntime {
           if (!shouldPlay && !video.paused) video.pause()
           if (reverse) {
             this.syncReverseVoice(clip, asset, localTime, playing && playbackRate > 0, graph)
+            this.stopEffectVoice(clip.id)
           } else {
             this.stopReverseVoice(clip.id)
+            this.syncEffectVoice(clip, asset, localTime, playing && playbackRate > 0, graph)
           }
         } else {
           this.stopReverseVoice(clip.id)
+          this.stopEffectVoice(clip.id)
         }
       }
 
@@ -421,11 +582,14 @@ export class MediaRuntime {
           if (!shouldPlay && !audio.paused) audio.pause()
           if (reverse) {
             this.syncReverseVoice(clip, asset, localTime, playing && playbackRate > 0, graph)
+            this.stopEffectVoice(clip.id)
           } else {
             this.stopReverseVoice(clip.id)
+            this.syncEffectVoice(clip, asset, localTime, playing && playbackRate > 0, graph)
           }
         } else {
           this.stopReverseVoice(clip.id)
+          this.stopEffectVoice(clip.id)
         }
       }
     }
@@ -438,6 +602,9 @@ export class MediaRuntime {
     }
     for (const id of [...this.reverseVoices.keys()]) {
       if (!activeMedia.has(`v:${id}`) && !activeMedia.has(`a:${id}`)) this.stopReverseVoice(id)
+    }
+    for (const id of new Set([...this.effectVoices.keys(), ...this.detachedSources.keys()])) {
+      if (!activeMedia.has(`v:${id}`) && !activeMedia.has(`a:${id}`)) this.stopEffectVoice(id)
     }
   }
 
@@ -610,6 +777,10 @@ export class MediaRuntime {
     this.trackNodes.clear()
     this.trackEffectKeys.clear()
     this.stopAllReverseVoices()
+    this.stopAllEffectVoices()
+    for (const saved of this.detachedElements.values()) saved.element.muted = saved.muted
+    this.detachedElements.clear()
+    this.processedBuffers.clear()
     this.decoded.clear()
     this.reversed.clear()
     this.stretchedReverse.clear()
