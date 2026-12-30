@@ -80,6 +80,21 @@ describe('saved undo history', () => {
     expect(useProjectStore.getState().clips[0].start).toBe(0)
   })
 
+  it('restores a split undo step after reload', async () => {
+    useProjectStore.setState({ playhead: 2, selectedClipId: 'clip_1', selectedClipIds: ['clip_1'] })
+    useProjectStore.getState().splitSelected()
+    expect(useProjectStore.getState().clips).toHaveLength(2)
+    const saved = loadProjectHistory()
+    expect(saved?.past.some((entry) => !Array.isArray(entry) && 'fromId' in entry)).toBe(true)
+
+    useProjectStore.setState({ past: [], future: [], hydrated: false })
+    await useProjectStore.getState().hydrate()
+    expect(useProjectStore.getState().past).toHaveLength(1)
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().clips).toHaveLength(1)
+    expect(useProjectStore.getState().clips[0].id).toBe('clip_1')
+  })
+
   it('ignores corrupt history without blocking project restore', () => {
     saveProjectSnapshot({
       version: 1,
@@ -98,13 +113,13 @@ describe('saved undo history', () => {
   it('keeps a split undo entry even though the new clip id is not in the saved snapshot', () => {
     saveProjectHistory({
       version: 1,
-      past: [{ clips: [clip()], fromId: 'clip_1', toId: 'clip_right' }],
+      past: [{ clips: [clip()], fromId: 'clip_right', toId: 'clip_1' }],
       future: [],
     })
     expect(loadProjectHistory()?.past[0]).toEqual({
       clips: [clip()],
-      fromId: 'clip_1',
-      toId: 'clip_right',
+      fromId: 'clip_right',
+      toId: 'clip_1',
     })
   })
 

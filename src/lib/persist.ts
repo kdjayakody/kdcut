@@ -147,8 +147,10 @@ function sanitizeHistoryEntry(value: unknown, assetIds: Set<string>): SavedHisto
     const clips = sanitizeClips(value.clips, assetIds)
     if (!clips) return null
     const ids = new Set(clips.map((clip) => clip.id))
-    // The split snapshot is the timeline before the cut, so only the original clip id is present.
-    if (!ids.has(value.fromId) || value.toId.length === 0) return { clips, fromId: '', toId: '' }
+    // Undo snapshots store the pre-split clip, while redo snapshots store the split result.
+    if (!value.fromId || !value.toId || (!ids.has(value.fromId) && !ids.has(value.toId))) {
+      return { clips, fromId: '', toId: '' }
+    }
     return { clips, fromId: value.fromId, toId: value.toId }
   }
   if (typeof value.width === 'number' && typeof value.height === 'number') {
