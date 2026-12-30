@@ -6,6 +6,7 @@ import { loadMediaBlob } from './idb'
 import { reverseAudioBuffer, reversedBufferOffset } from './reverseAudio'
 import { processVoiceChannels, reduceNoiseChannel, voiceActive, clampVoice } from './audioDsp'
 import { applyGain, loudnessGain, measureLufs } from './loudness'
+import { createLimiter } from './audioMix'
 import { duckingGain, panGains, trackGain, trackPan, transitionGainForClip } from './audioMixGraph'
 import { evaluateClipProp } from './keyframes'
 import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
@@ -206,6 +207,7 @@ export async function mixTimelineAudio(options: {
   }
 
   let rendered = await offline.startRendering()
+  rendered = await applyPreviewLimiter(rendered)
 
   if (options.normalizeTarget != null && Number.isFinite(options.normalizeTarget)) {
     const measured = measureLufs([rendered.getChannelData(0), rendered.getChannelData(1)], rendered.sampleRate)
@@ -213,6 +215,19 @@ export async function mixTimelineAudio(options: {
   }
 
   return rendered
+}
+
+/** Match the preview limiter so exported loudness stays within 1 LU of playback. */
+export async function applyPreviewLimiter(buffer: AudioBuffer): Promise<AudioBuffer> {
+  if (typeof OfflineAudioContext === 'undefined') return buffer
+  const offline = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
+  const source = offline.createBufferSource()
+  source.buffer = buffer
+  const limiter = createLimiter(offline)
+  source.connect(limiter)
+  limiter.connect(offline.destination)
+  source.start()
+  return offline.startRendering()
 }
 
 export function pickAudioRecorderMimeType(): string {

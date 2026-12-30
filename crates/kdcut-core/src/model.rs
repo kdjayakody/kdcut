@@ -8,6 +8,7 @@ pub enum ClipKind {
     Image,
     Text,
     Generated,
+    Adjustment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +148,8 @@ pub struct TimelineClip {
     pub multicam_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multicam_angle: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -218,7 +221,7 @@ impl TimelineClip {
     pub fn unbounded_source(&self) -> bool {
         matches!(
             self.kind,
-            ClipKind::Image | ClipKind::Text | ClipKind::Generated
+            ClipKind::Image | ClipKind::Text | ClipKind::Generated | ClipKind::Adjustment
         )
     }
 }

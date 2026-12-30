@@ -125,6 +125,7 @@ export class DecodeScheduler {
     if (!decoded) return null
     if (generation !== this.generation) {
       decoded.frame.close()
+      for (const extra of decoded.extras) extra.close()
       return null
     }
     this.decodeCount += 1

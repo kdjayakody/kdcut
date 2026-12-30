@@ -103,7 +103,7 @@ export function connectChannelMode(
   return merger
 }
 
-export function createLimiter(ctx: AudioContext): DynamicsCompressorNode {
+export function createLimiter(ctx: BaseAudioContext): DynamicsCompressorNode {
   const limiter = ctx.createDynamicsCompressor()
   limiter.threshold.value = -1.5
   limiter.knee.value = 4

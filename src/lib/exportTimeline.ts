@@ -39,6 +39,7 @@ export interface ExportOptions {
   videoBitsPerSecond?: number
   fileName?: string
   container?: ExportContainer
+  background?: import('./clipLook').CanvasBackground
   signal?: AbortSignal
   onProgress: (progress: number) => void
 }
@@ -169,11 +170,11 @@ async function exportTimelineMediaRecorder(
   let recorder: MediaRecorder | null = null
 
   try {
-    exportRuntime.setComposeOptions({ transparent: options.transparent, transitions: options.transitions })
+    exportRuntime.setComposeOptions({ transparent: options.transparent, transitions: options.transitions, background: options.background })
     exportRuntime.sync(options.clips, options.assets, startTime, false, options.volume, options.muted, 1, options.tracks ?? [], options.transitions ?? [])
     await exportRuntime.waitForFrame(options.clips, options.assets, startTime)
     // Draw once so reversed clips have a decoded frame cached before playback starts seeking.
-    exportRuntime.draw(ctx, options.clips, options.assets, startTime, options.width, options.height, options.tracks ?? [], undefined, { transitions: options.transitions, transparent: options.transparent })
+    exportRuntime.draw(ctx, options.clips, options.assets, startTime, options.width, options.height, options.tracks ?? [], undefined, { transitions: options.transitions, transparent: options.transparent, background: options.background })
     const mixedTracks = await exportRuntime.captureMixedAudio()
     audioMix = mixedTracks.length > 0
       ? { tracks: mixedTracks, cleanup: () => undefined }
@@ -225,7 +226,7 @@ async function exportTimelineMediaRecorder(
           options.height,
           options.tracks ?? [],
           undefined,
-          { transitions: options.transitions, transparent: options.transparent },
+          { transitions: options.transitions, transparent: options.transparent, background: options.background },
         )
         options.onProgress((playhead - startTime) / duration)
         if (playhead < startTime + duration) {
@@ -278,51 +279,37 @@ export async function exportTimeline(
     return recorded
   }
   if (await canUseWebCodecsExport(container)) {
+    const webOptions = {
+      clips: options.clips,
+      assets: options.assets,
+      tracks: options.tracks ?? [],
+      transitions: options.transitions,
+      transparent: options.transparent,
+      width: options.width,
+      height: options.height,
+      duration: Math.max(options.duration, 0.1),
+      startTime: Math.max(0, options.startTime ?? 0),
+      frameRate: options.frameRate ?? 30,
+      volume: options.volume,
+      muted: options.muted,
+      container,
+      videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
+      fileName: options.fileName,
+      background: options.background,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    }
     try {
-      return await runExportInWorker({
-        clips: options.clips,
-        assets: options.assets,
-        tracks: options.tracks ?? [],
-        transitions: options.transitions,
-        transparent: options.transparent,
-        width: options.width,
-        height: options.height,
-        duration: Math.max(options.duration, 0.1),
-        startTime: Math.max(0, options.startTime ?? 0),
-        frameRate: options.frameRate ?? 30,
-        volume: options.volume,
-        muted: options.muted,
-        container,
-        videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
-        fileName: options.fileName,
-        signal: options.signal,
-        onProgress: options.onProgress,
-      })
+      return await runExportInWorker(webOptions)
     } catch (error) {
       if (error instanceof Error && error.message === 'Export cancelled') throw error
-      try {
-        return await exportTimelineWebCodecs({
-          clips: options.clips,
-          assets: options.assets,
-          tracks: options.tracks ?? [],
-          transitions: options.transitions,
-          transparent: options.transparent,
-          width: options.width,
-          height: options.height,
-          duration: Math.max(options.duration, 0.1),
-          startTime: Math.max(0, options.startTime ?? 0),
-          frameRate: options.frameRate ?? 30,
-          volume: options.volume,
-          muted: options.muted,
-          container,
-          videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000,
-          fileName: options.fileName,
-          signal: options.signal,
-          onProgress: options.onProgress,
-        })
-      } catch (fallbackError) {
-        if (fallbackError instanceof Error && fallbackError.message === 'Export cancelled') throw fallbackError
-        // Fall back to the real-time MediaRecorder path when WebCodecs encoding fails.
+      // Worker export already mixed audio on the main thread. Retry once on the main thread only when the worker itself failed.
+      if (error instanceof Error && error.message === 'Export worker failed') {
+        try {
+          return await exportTimelineWebCodecs(webOptions)
+        } catch (fallbackError) {
+          if (fallbackError instanceof Error && fallbackError.message === 'Export cancelled') throw fallbackError
+        }
       }
     }
   }

@@ -143,7 +143,7 @@ export class MediaRuntime {
       // Creating or resuming a context before the user interacts logs an autoplay warning.
       const activation = typeof navigator !== 'undefined' ? navigator.userActivation : undefined
       if (activation && !activation.hasBeenActive) return null
-      this.audioCtx = new AudioContext()
+      this.audioCtx = new AudioContext({ sampleRate: 48000 })
       this.master = this.audioCtx.createGain()
       this.limiter = createLimiter(this.audioCtx)
       this.master.connect(this.limiter)
@@ -657,7 +657,13 @@ export class MediaRuntime {
       tracks,
       frames,
       images,
-      { transitions: options.transitions ?? this.transitions, transparent: options.transparent ?? this.composeOptions.transparent, neighbors: options.neighbors },
+      {
+        transitions: options.transitions ?? this.transitions,
+        transparent: options.transparent ?? this.composeOptions.transparent,
+        neighbors: options.neighbors,
+        background: options.background ?? this.composeOptions.background,
+        compare: options.compare ?? this.composeOptions.compare,
+      },
     )
   }
 
