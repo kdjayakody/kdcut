@@ -3,11 +3,20 @@ import { createRoot } from 'react-dom/client'
 import { startServiceWorker } from './lib/pwaUpdate'
 import './index.css'
 import App from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { useProjectStore } from './store/projectStore'
 
 startServiceWorker()
 
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason instanceof Error ? event.reason.message : 'Something went wrong'
+  useProjectStore.getState().setStatusMessage(reason)
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

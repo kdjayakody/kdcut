@@ -191,6 +191,7 @@ interface EditorState {
   redo: () => void
   loadSampleProject: () => Promise<void>
   resetProject: () => Promise<void>
+  resetProjectKeepMedia: () => Promise<void>
   hydrate: () => Promise<void>
   persist: () => void
   setPxPerSecond: (value: number, minimum?: number) => void
@@ -1258,6 +1259,26 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     } finally {
       set({ busyLabel: null })
     }
+  },
+
+  resetProjectKeepMedia: async () => {
+    mediaRuntime.dispose()
+    clearProjectSnapshot()
+    set({
+      projectName: 'Untitled project',
+      clips: [],
+      markers: [],
+      past: [],
+      future: [],
+      tracks: DEFAULT_TRACKS,
+      selectedClipId: null,
+      selectedClipIds: [],
+      selectedMarkerId: null,
+      clipboard: [],
+      playhead: 0,
+      playing: false,
+    })
+    get().persist()
   },
 
   resetProject: async () => {

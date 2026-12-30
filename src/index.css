@@ -643,6 +643,36 @@ input[type="range"]::-moz-range-thumb {
   overflow-wrap: anywhere;
 }
 
+.recovery-screen {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 12px;
+  padding: 32px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recovery-details {
+  width: 100%;
+}
+
+.recovery-details pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 240px;
+  background: var(--panel);
+  padding: 12px;
+  border-radius: var(--radius);
+}
+
 /* Preview */
 
 .preview-column {
