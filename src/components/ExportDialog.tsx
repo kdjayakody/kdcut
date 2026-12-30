@@ -31,10 +31,17 @@ export function ExportDialog({
   const titleId = useId()
   const firstFieldRef = useRef<HTMLSelectElement>(null)
   const [settings, setSettings] = useState<ExportSettings>(() => loadExportSettings(projectName))
+  const [openedFor, setOpenedFor] = useState<string | null>(open ? projectName : null)
+
+  if (open && openedFor !== projectName) {
+    setOpenedFor(projectName)
+    setSettings(loadExportSettings(projectName))
+  } else if (!open && openedFor !== null) {
+    setOpenedFor(null)
+  }
 
   useEffect(() => {
     if (!open) return
-    setSettings(loadExportSettings(projectName))
     firstFieldRef.current?.focus()
   }, [open, projectName])
 

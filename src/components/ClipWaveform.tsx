@@ -39,24 +39,19 @@ export function ClipWaveform({
   width: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [peaks, setPeaks] = useState<Float32Array | null>(peakCache.get(asset?.id ?? '') ?? null)
+  const [decodedPeaks, setDecodedPeaks] = useState<{ assetId: string; peaks: Float32Array } | null>(null)
+  const cachedPeaks = asset ? peakCache.get(asset.id) ?? null : null
+  const peaks = cachedPeaks ?? (decodedPeaks && decodedPeaks.assetId === asset?.id ? decodedPeaks.peaks : null)
 
   useEffect(() => {
-    if (!asset || (asset.kind !== 'audio' && asset.kind !== 'video')) {
-      setPeaks(null)
-      return
-    }
-    const cached = peakCache.get(asset.id)
-    if (cached) {
-      setPeaks(cached)
-      return
-    }
+    if (!asset || (asset.kind !== 'audio' && asset.kind !== 'video')) return
+    if (peakCache.has(asset.id)) return
     let cancelled = false
     void decodeAsset(asset).then((buffer) => {
       if (!buffer || cancelled) return
       const next = mixChannelPeaks(buffer, 512)
       peakCache.set(asset.id, next)
-      setPeaks(next)
+      setDecodedPeaks({ assetId: asset.id, peaks: next })
     })
     return () => {
       cancelled = true
