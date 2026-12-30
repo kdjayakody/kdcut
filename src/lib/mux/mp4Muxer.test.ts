@@ -1,18 +1,11 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
+import { demuxMp4 } from '../demux/mp4Demux'
+import { readWebmDurationSeconds } from '../mediaDuration'
 import { muxMp4 } from './mp4Muxer'
 import { muxWebm } from '../webmMuxer'
 
-function ffprobe(path: string): string {
-  const result = spawnSync('ffprobe', ['-hide_banner', '-show_format', '-show_streams', path], { encoding: 'utf8' })
-  return `${result.stdout}\n${result.stderr}`
-}
-
 describe('container muxers', () => {
-  it('writes an MP4 with a finite duration that ffprobe can read', async () => {
+  it('writes an MP4 whose movie header reports a finite duration', async () => {
     const blob = muxMp4({
       width: 160,
       height: 120,
@@ -22,12 +15,12 @@ describe('container muxers', () => {
       ],
     })
     expect(blob.type).toBe('video/mp4')
-    const dir = mkdtempSync(join(tmpdir(), 'kdcut-mp4-'))
-    const path = join(dir, 'out.mp4')
-    writeFileSync(path, Buffer.from(await blob.arrayBuffer()))
-    const probe = ffprobe(path)
-    expect(probe).toMatch(/Duration: 00:00:00\.0/)
-    expect(probe).not.toMatch(/Duration: N\/A/)
+    const media = demuxMp4(await blob.arrayBuffer())
+    expect(media.durationSec).toBeGreaterThan(0.05)
+    expect(media.durationSec).toBeLessThan(0.1)
+    expect(media.video?.samples.length).toBe(2)
+    expect(media.video?.codedWidth).toBe(160)
+    expect(media.video?.codedHeight).toBe(120)
   })
 
   it('writes a WebM whose container duration is present', async () => {
@@ -41,10 +34,6 @@ describe('container muxers', () => {
         { timestampMs: 33, keyFrame: false, data: new Uint8Array([4, 5, 6, 7]) },
       ],
     })
-    const dir = mkdtempSync(join(tmpdir(), 'kdcut-webm-'))
-    const path = join(dir, 'out.webm')
-    writeFileSync(path, Buffer.from(await blob.arrayBuffer()))
-    const probe = spawnSync('ffprobe', ['-hide_banner', '-show_entries', 'format=duration', '-of', 'default=nw=1', path], { encoding: 'utf8' })
-    expect(probe.stdout).toContain('duration=1.')
+    expect(readWebmDurationSeconds(await blob.arrayBuffer())).toBeCloseTo(1, 5)
   })
 })
