@@ -34,6 +34,25 @@ interface AudioMixHandle {
   cleanup: () => void
 }
 
+export async function resumeAudioContext(
+  audioCtx: Pick<AudioContext, 'resume' | 'state'>,
+  timeoutMs = 1200,
+): Promise<boolean> {
+  if (audioCtx.state === 'running') return true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      audioCtx.resume().then(() => undefined).catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+  return (audioCtx.state as AudioContextState) === 'running'
+}
+
 async function createMixedAudioTracks(elements: HTMLMediaElement[]): Promise<AudioMixHandle> {
   if (elements.length === 0) {
     return { tracks: [], cleanup: () => undefined }
@@ -42,38 +61,42 @@ async function createMixedAudioTracks(elements: HTMLMediaElement[]): Promise<Aud
   if (typeof AudioContext !== 'undefined') {
     try {
       const audioCtx = new AudioContext()
-      await audioCtx.resume().catch(() => undefined)
-      const destination = audioCtx.createMediaStreamDestination()
-      const sources: MediaElementAudioSourceNode[] = []
+      const resumed = await resumeAudioContext(audioCtx)
+      if (!resumed) {
+        void audioCtx.close().catch(() => undefined)
+      } else {
+        const destination = audioCtx.createMediaStreamDestination()
+        const sources: MediaElementAudioSourceNode[] = []
 
-      for (const element of elements) {
-        try {
-          const source = audioCtx.createMediaElementSource(element)
-          source.connect(destination)
-          sources.push(source)
-        } catch {
-          // Skip elements that cannot be connected to Web Audio.
+        for (const element of elements) {
+          try {
+            const source = audioCtx.createMediaElementSource(element)
+            source.connect(destination)
+            sources.push(source)
+          } catch {
+            // Skip elements that cannot be connected to Web Audio.
+          }
         }
-      }
 
-      if (sources.length > 0) {
-        const tracks = destination.stream.getAudioTracks()
-        return {
-          tracks,
-          cleanup: () => {
-            for (const source of sources) {
-              try {
-                source.disconnect()
-              } catch {
-                // Ignore disconnect errors.
+        if (sources.length > 0) {
+          const tracks = destination.stream.getAudioTracks()
+          return {
+            tracks,
+            cleanup: () => {
+              for (const source of sources) {
+                try {
+                  source.disconnect()
+                } catch {
+                  // Ignore disconnect errors.
+                }
               }
-            }
-            for (const track of tracks) track.stop()
-            void audioCtx.close().catch(() => undefined)
-          },
+              for (const track of tracks) track.stop()
+              void audioCtx.close().catch(() => undefined)
+            },
+          }
         }
+        void audioCtx.close().catch(() => undefined)
       }
-      void audioCtx.close().catch(() => undefined)
     } catch {
       // Fall back to captureStream below.
     }
