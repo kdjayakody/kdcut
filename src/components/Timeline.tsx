@@ -10,6 +10,7 @@ import {
 import { labelTextColor } from '../lib/labels'
 import { createId } from '../lib/ids'
 import { saveMediaBlob } from '../lib/idb'
+import { mediaRuntime } from '../engine/runtime'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip, TrackKind } from '../types'
 import { Icon, type IconName } from './Icon'
@@ -28,6 +29,22 @@ function clipColor(clip: TimelineClip): string {
 
 export interface TimelineHandle {
   zoomAtPlayhead: (steps: number) => void
+}
+
+
+async function captureFreezeFrame(): Promise<Blob | null> {
+  const state = useProjectStore.getState()
+  const canvas = document.createElement('canvas')
+  canvas.width = state.width
+  canvas.height = state.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  mediaRuntime.sync(state.clips, state.assets, state.playhead, false, state.volume, state.muted, 1, state.tracks)
+  await mediaRuntime.waitForFrame(state.clips, state.assets, state.playhead)
+  const latest = useProjectStore.getState()
+  mediaRuntime.sync(latest.clips, latest.assets, latest.playhead, false, latest.volume, latest.muted, 1, latest.tracks)
+  mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks)
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'))
 }
 
 export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void; ref?: Ref<TimelineHandle> }) {
@@ -62,6 +79,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
   const toggleTrackHide = useProjectStore((state) => state.toggleTrackHide)
   const addTrack = useProjectStore((state) => state.addTrack)
   const removeTrack = useProjectStore((state) => state.removeTrack)
+  const reorderTracks = useProjectStore((state) => state.reorderTracks)
   const selectTrack = useProjectStore((state) => state.selectTrack)
   const selectedTrackId = useProjectStore((state) => state.selectedTrackId)
   const ripple = useProjectStore((state) => state.ripple)
@@ -122,12 +140,50 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     originEnd: number
     originFadeIn: number
     originFadeOut: number
+    originTrimIn: number
     groupOrigins: Array<{ id: string; start: number }>
     beforeClips: TimelineClip[]
   } | null>(null)
   const [markerPreview, setMarkerPreview] = useState<{ id: string; time: number } | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; clipId: string | null; trackId: string; time: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; clipId: string | null; trackId: string; time: number; openedAt?: number } | null>(null)
   const [bladeX, setBladeX] = useState<number | null>(null)
+  const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const cancelLongPress = () => {
+    if (longPressRef.current) {
+      window.clearTimeout(longPressRef.current.timer)
+      longPressRef.current = null
+    }
+  }
+  const startLongPress = (
+    event: React.PointerEvent,
+    open: (x: number, y: number) => void,
+  ) => {
+    if (event.pointerType !== 'touch') return
+    cancelLongPress()
+    const x = event.clientX
+    const y = event.clientY
+    longPressRef.current = {
+      x,
+      y,
+      timer: window.setTimeout(() => {
+        longPressRef.current = null
+        dragRef.current = null
+        open(x, y)
+      }, 500),
+    }
+  }
+  const moveLongPress = (event: React.PointerEvent) => {
+    const press = longPressRef.current
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelLongPress()
+  }
+  const moveTrack = (trackId: string, direction: -1 | 1) => {
+    const ids = tracks.map((track) => track.id)
+    const index = ids.indexOf(trackId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ids.length) return
+    ;[ids[index], ids[target]] = [ids[target], ids[index]]
+    reorderTracks(ids)
+  }
   const markerDragRef = useRef<{
     markerId: string
     originX: number
@@ -403,9 +459,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           data-testid="freeze-frame"
           title="Freeze frame at playhead"
           onClick={() => {
-            const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="preview-canvas"]')
-            if (!canvas) return
-            canvas.toBlob((blob) => {
+            void captureFreezeFrame().then((blob) => {
               if (!blob) return
               const id = createId('asset')
               void saveMediaBlob({ id, blob, name: 'Freeze frame', mimeType: 'image/png' }).then(() => {
@@ -421,7 +475,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                   },
                 })
               })
-            }, 'image/png')
+            })
           }}
         >
           Freeze
@@ -666,6 +720,17 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 className={`track-label ${selectedTrackId === track.id ? 'selected' : ''} ${track.locked ? 'locked' : ''}`}
                 title={track.name}
                 onClick={() => selectTrack(track.id)}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setMenu({ x: event.clientX, y: event.clientY, clipId: null, trackId: track.id, time: -1 })
+                }}
+                onPointerDown={(event) => {
+                  startLongPress(event, (x, y) => setMenu({ x, y: y + 28, clipId: null, trackId: track.id, time: -1, openedAt: performance.now() }))
+                }}
+                onPointerMove={moveLongPress}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
               >
                 <Icon name={TRACK_ICONS[track.kind]} size={15} />
                 <span>{trackLabelText(track.name, layoutMode)}</span>
@@ -778,6 +843,10 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                       }}
                       onPointerDown={(event) => {
                         event.stopPropagation()
+                        startLongPress(event, (x, y) => {
+                          if (!isSelected) selectClip(clip.id)
+                          setMenu({ x, y: y + 28, clipId: clip.id, trackId: track.id, time: clip.start, openedAt: performance.now() })
+                        })
                         if (tool === 'blade') {
                           const lane = event.currentTarget.parentElement
                           if (lane) splitClipAt(clip.id, timeFromEvent(event, lane), event.shiftKey)
@@ -823,17 +892,22 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                           originEnd: clip.start + clip.duration,
                           originFadeIn: fadeIn,
                           originFadeOut: fadeOut,
+                          originTrimIn: clip.trimIn,
                           groupOrigins,
                           beforeClips: clips.map((item) => ({ ...item })),
                         }
                         event.currentTarget.setPointerCapture(event.pointerId)
                       }}
                       onPointerMove={(event) => {
+                        moveLongPress(event)
                         const drag = dragRef.current
                         if (!drag || drag.clipId !== clip.id) return
                         const delta = (event.clientX - drag.originX) / pxPerSecond
                         if (drag.mode === 'slip') {
-                          slipClip(clip.id, delta)
+                          // SlipClip shifts the current trim, so pass the change from the current trim
+                          // to the trim measured from the drag origin. Otherwise the slip accumulates.
+                          const current = useProjectStore.getState().clips.find((item) => item.id === clip.id)
+                          if (current) slipClip(clip.id, drag.originTrimIn + delta - current.trimIn)
                         } else if (drag.mode === 'slide') {
                           slideClip(clip.id, drag.originStart + delta)
                         } else if (drag.mode === 'roll') {
@@ -864,8 +938,14 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                           setClipFade(clip.id, 'out', drag.originFadeOut - delta)
                         }
                       }}
-                      onPointerUp={finishDrag}
-                      onPointerCancel={finishDrag}
+                      onPointerUp={() => {
+                        cancelLongPress()
+                        finishDrag()
+                      }}
+                      onPointerCancel={() => {
+                        cancelLongPress()
+                        finishDrag()
+                      }}
                     >
                       {hasVisualFade && fadeInPx > 0 ? (
                         <span
@@ -922,6 +1002,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
+          openedAt={menu.openedAt}
           actions={menu.clipId ? [
             { id: 'split', label: 'Split at playhead', onSelect: () => useProjectStore.getState().splitSelected() },
             { id: 'delete', label: 'Delete', onSelect: () => deleteSelected() },
@@ -934,6 +1015,17 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
             { id: 'copy-attrs', label: 'Copy attributes', onSelect: () => copyAttributes() },
             { id: 'paste-attrs', label: 'Paste attributes', onSelect: () => pasteAttributes() },
             { id: 'reverse', label: 'Reverse clip', onSelect: () => reverseSelected() },
+          ] : menu.time < 0 ? [
+            { id: 'move-track-up', label: 'Move track up', onSelect: () => moveTrack(menu.trackId, -1) },
+            { id: 'move-track-down', label: 'Move track down', onSelect: () => moveTrack(menu.trackId, 1) },
+            ...(tracks.find((track) => track.id === menu.trackId)?.kind !== 'audio'
+              ? [{
+                  id: 'toggle-track-hide',
+                  label: tracks.find((track) => track.id === menu.trackId)?.hidden ? 'Show track' : 'Hide track',
+                  onSelect: () => toggleTrackHide(menu.trackId),
+                }]
+              : []),
+            { id: 'remove-track', label: 'Delete track', onSelect: () => removeTrack(menu.trackId) },
           ] : [
             { id: 'close-gap', label: 'Close gap', onSelect: () => closeGap(menu.trackId, menu.time) },
           ]}
