@@ -38,7 +38,7 @@ test('phone transport stays on two rows and the timeline toolbar wraps instead o
   assert.match(css, /\.app-shell\[data-layout="phone"\] \.transport-buttons\s*{[^}]*grid-column:\s*2/)
   assert.match(css, /\.app-shell\[data-layout="phone"\] \.timeline-toolbar\s*{[^}]*flex-wrap:\s*wrap/)
   assert.match(css, /\.app-shell\[data-layout="tablet"\] \.timeline-toolbar\s*{[^}]*flex-wrap:\s*wrap/)
-  assert.match(css, /@container\s*\(max-width:\s*900px\)/)
+  assert.match(css, /@container\s*\(max-width:\s*1554px\)/)
 })
 
 test('media filters use equal columns and wrap into two balanced rows on narrow panels', () => {

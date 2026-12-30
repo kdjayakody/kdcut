@@ -926,7 +926,7 @@ input[type="range"]::-moz-range-thumb {
 
 /* The toolbar drops labels, then the slider, then the zoom steps (pinch still
    works), so every remaining control fits without scrolling. */
-@container (max-width: 900px) {
+@container (max-width: 1554px) {
   .btn-label,
   .shortcuts-button {
     display: none;
