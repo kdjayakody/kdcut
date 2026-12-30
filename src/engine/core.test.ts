@@ -54,3 +54,16 @@ describe('wasm parity', () => {
     },
   )
 })
+
+describe('engine loading', () => {
+  it.skipIf(!existsSync(wasmPath) || !existsSync(jsPath))(
+    'trusts the WebAssembly engine after the load-time parity check',
+    async () => {
+      const { loadEngineCore, engineUsesWasm, resetEngineCoreForTests } = await import('./core')
+      resetEngineCoreForTests()
+      expect(await loadEngineCore()).toBe(true)
+      expect(engineUsesWasm()).toBe(true)
+      resetEngineCoreForTests()
+    },
+  )
+})
