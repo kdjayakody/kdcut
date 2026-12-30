@@ -264,6 +264,19 @@ export async function exportTimeline(
   options: ExportOptions,
 ): Promise<{ blob: Blob; filename: string }> {
   const container = options.container ?? 'webm'
+  // WebCodecs cannot encode alpha in current browsers and the WebM muxer writes no alpha side data,
+  // so transparent WebM goes through MediaRecorder, which keeps the canvas alpha channel.
+  if (options.transparent && container === 'webm') {
+    const recorded = await exportTimelineMediaRecorder(options)
+    if (options.fileName) {
+      const extension = recorded.filename.split('.').pop() || 'webm'
+      return {
+        blob: recorded.blob,
+        filename: `${options.fileName.replace(/\.[a-z0-9]+$/i, '')}.${extension}`,
+      }
+    }
+    return recorded
+  }
   if (await canUseWebCodecsExport(container)) {
     try {
       return await runExportInWorker({
