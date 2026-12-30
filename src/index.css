@@ -570,7 +570,7 @@ input[type="range"]::-moz-range-thumb {
   gap: 10px;
 }
 
-.field input:not([type="range"]),
+.field input:not([type="range"]):not([type="checkbox"]),
 .field textarea {
   width: 100%;
   min-height: var(--control);
@@ -1533,8 +1533,18 @@ input[type="range"]::-moz-range-thumb {
   justify-self: stretch;
 }
 
-.app-shell[data-layout="phone"] .audio-meter-lufs {
-  display: none;
+.field input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0 8px 0 0;
+  accent-color: var(--accent);
+}
+
+.field:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .app-shell[data-layout="phone"] .preview-rate select {
@@ -1707,7 +1717,7 @@ input[type="range"]::-moz-range-thumb {
     width: 36px;
   }
 
-  .field input:not([type="range"]),
+  .field input:not([type="range"]):not([type="checkbox"]),
   .field textarea {
     /* iOS zooms the page when a focused field is smaller than 16px. */
     font-size: 16px;
