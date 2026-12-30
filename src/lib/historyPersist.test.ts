@@ -95,6 +95,19 @@ describe('saved undo history', () => {
     expect(loadProjectHistory()).toBeNull()
   })
 
+  it('keeps a split undo entry even though the new clip id is not in the saved snapshot', () => {
+    saveProjectHistory({
+      version: 1,
+      past: [{ clips: [clip()], fromId: 'clip_1', toId: 'clip_right' }],
+      future: [],
+    })
+    expect(loadProjectHistory()?.past[0]).toEqual({
+      clips: [clip()],
+      fromId: 'clip_1',
+      toId: 'clip_right',
+    })
+  })
+
   it('drops history clips whose assets are gone', () => {
     saveProjectHistory({
       version: 1,
