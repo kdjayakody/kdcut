@@ -1,3 +1,4 @@
+import { stepPreviewRate } from './lib/playback'
 import { canDeleteFromButton } from './lib/shortcuts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
@@ -37,6 +38,8 @@ export default function App() {
   const jumpToNextMarker = useProjectStore((state) => state.jumpToNextMarker)
   const jumpToEditPoint = useProjectStore((state) => state.jumpToEditPoint)
   const togglePlay = useProjectStore((state) => state.togglePlay)
+  const previewRate = useProjectStore((state) => state.previewRate)
+  const setPreviewRate = useProjectStore((state) => state.setPreviewRate)
   const undo = useProjectStore((state) => state.undo)
   const redo = useProjectStore((state) => state.redo)
   const shuttleBackward = useProjectStore((state) => state.shuttleBackward)
@@ -121,6 +124,12 @@ export default function App() {
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
+      if (event.shiftKey && (event.key === '<' || event.key === '>' || event.key === ',' || event.key === '.')) {
+        event.preventDefault()
+        const direction = event.key === '>' || event.key === '.' ? 1 : -1
+        setPreviewRate(stepPreviewRate(previewRate, direction))
+        return
+      }
       if (event.key === '=' || event.key === '+' || event.key === '-') {
         event.preventDefault()
         timelineRef.current?.zoomAtPlayhead(event.key === '-' ? -1 : 1)
@@ -206,7 +215,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [addMarker, copySelected, deleteMarker, deleteSelected, duplicateSelected, jumpToEditPoint, jumpToNextMarker, jumpToPrevMarker, mobileSheet, pasteClipboard, pausePlayback, phone, redo, selectedMarkerId, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay, undo])
+  }, [addMarker, copySelected, deleteMarker, deleteSelected, duplicateSelected, jumpToEditPoint, jumpToNextMarker, jumpToPrevMarker, mobileSheet, pasteClipboard, pausePlayback, phone, previewRate, redo, selectedMarkerId, setPreviewRate, showShortcuts, shuttleBackward, shuttleForward, stepFrame, togglePlay, undo])
 
   if (!hydrated) {
     return (

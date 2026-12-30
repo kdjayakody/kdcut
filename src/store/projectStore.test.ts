@@ -319,6 +319,18 @@ it('keeps the out point when editing only the in point of a split clip', () => {
   expect(useProjectStore.getState().clips[0]).toMatchObject({ trimIn: 2, trimOut: 3 })
 })
 
+it('keeps preview rate when starting playback and ignores unknown rates', () => {
+  seedStore([sampleVideoAsset], [sampleVideoClip])
+  useProjectStore.getState().setPreviewRate(1.5)
+  expect(useProjectStore.getState().previewRate).toBe(1.5)
+  useProjectStore.getState().togglePlay()
+  expect(useProjectStore.getState()).toMatchObject({ playing: true, playbackRate: 1.5, previewRate: 1.5 })
+  useProjectStore.getState().togglePlay()
+  expect(useProjectStore.getState().playing).toBe(false)
+  useProjectStore.getState().setPreviewRate(3)
+  expect(useProjectStore.getState().previewRate).toBe(1.5)
+})
+
 it('toggles loop playback without changing the timeline', () => {
   seedStore([sampleVideoAsset], [sampleVideoClip])
   expect(useProjectStore.getState().loopPlayback).toBe(false)

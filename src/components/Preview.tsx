@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { mediaRuntime } from '../engine/runtime'
-import { advancePlayhead } from '../lib/playback'
+import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
@@ -66,6 +66,7 @@ export function Preview() {
   const playing = useProjectStore((state) => state.playing)
   const playbackRate = useProjectStore((state) => state.playbackRate)
   const loopPlayback = useProjectStore((state) => state.loopPlayback)
+  const previewRate = useProjectStore((state) => state.previewRate)
   const playhead = useProjectStore((state) => state.playhead)
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
@@ -73,6 +74,7 @@ export function Preview() {
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
   const toggleLoop = useProjectStore((state) => state.toggleLoop)
+  const setPreviewRate = useProjectStore((state) => state.setPreviewRate)
   const setPlayhead = useProjectStore((state) => state.setPlayhead)
   const setPlaying = useProjectStore((state) => state.setPlaying)
   const setVolume = useProjectStore((state) => state.setVolume)
@@ -222,6 +224,10 @@ export function Preview() {
             <span className="speed-pill" data-testid="playback-rate">
               {playbackRate}×
             </span>
+          ) : previewRate !== 1 ? (
+            <span className="speed-pill" data-testid="playback-rate">
+              {previewRate}×
+            </span>
           ) : null}
         </div>
         <div className="transport-buttons">
@@ -276,6 +282,21 @@ export function Preview() {
           >
             <Icon name="loop" />
           </button>
+          <label className="preview-rate">
+            <span className="sr-only">Preview speed</span>
+            <select
+              id="preview-rate"
+              name="preview-rate"
+              data-testid="preview-rate"
+              aria-label="Preview speed"
+              value={previewRate}
+              onChange={(event) => setPreviewRate(Number(event.target.value))}
+            >
+              {PREVIEW_RATES.map((rate) => (
+                <option key={rate} value={rate}>{rate}×</option>
+              ))}
+            </select>
+          </label>
         </div>
         <div className="transport-volume">
           <button

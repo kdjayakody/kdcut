@@ -10,6 +10,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['J'], label: 'Rewind / shuttle backward (-1×, -2×, -4×)' },
   { keys: ['K'], label: 'Pause playback' },
   { keys: ['L'], label: 'Play / shuttle forward (1×, 2×, 4×)' },
+  { keys: ['Shift+<', 'Shift+>'], label: 'Slower / faster preview playback' },
   { keys: ['←', '→'], label: 'Step backward / forward 1 frame' },
   { keys: ['=', '+'], label: 'Zoom timeline in at playhead' },
   { keys: ['-'], label: 'Zoom timeline out at playhead' },

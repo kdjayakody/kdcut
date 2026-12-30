@@ -37,6 +37,7 @@ export class MediaRuntime {
         video.src = asset.objectUrl
         video.playsInline = true
         video.preload = 'auto'
+        video.preservesPitch = true
         video.crossOrigin = 'anonymous'
         this.videos.set(clip.id, video)
       }
@@ -50,6 +51,7 @@ export class MediaRuntime {
         const audio = document.createElement('audio')
         audio.src = asset.objectUrl
         audio.preload = 'auto'
+        audio.preservesPitch = true
         this.audios.set(clip.id, audio)
       }
       return

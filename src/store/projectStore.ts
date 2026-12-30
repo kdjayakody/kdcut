@@ -13,6 +13,7 @@ import {
   type SavedHistoryEntry,
 } from '../lib/persist'
 import { nextEditPoint } from '../lib/editPoints'
+import { isPreviewRate, type PreviewRate } from '../lib/playback'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
 import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
@@ -130,6 +131,7 @@ interface EditorState {
   playhead: number
   playing: boolean
   playbackRate: number
+  previewRate: PreviewRate
   loopPlayback: boolean
   volume: number
   muted: boolean
@@ -145,6 +147,7 @@ interface EditorState {
   setPlaying: (playing: boolean) => void
   togglePlay: () => void
   toggleLoop: () => void
+  setPreviewRate: (rate: number) => void
   shuttleBackward: () => void
   pausePlayback: () => void
   shuttleForward: () => void
@@ -265,6 +268,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   playhead: 0,
   playing: false,
   playbackRate: 1,
+  previewRate: 1,
   loopPlayback: false,
   volume: 1,
   muted: false,
@@ -290,13 +294,23 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   togglePlay: () => {
     const { playing, playhead, duration } = get()
     if (!playing && playhead >= duration()) {
-      set({ playhead: 0, playing: true, playbackRate: 1 })
+      set({ playhead: 0, playing: true, playbackRate: get().previewRate })
       return
     }
-    set({ playing: !playing, playbackRate: 1 })
+    set({ playing: !playing, playbackRate: playing ? 1 : get().previewRate })
   },
 
   toggleLoop: () => set(({ loopPlayback }) => ({ loopPlayback: !loopPlayback })),
+
+  setPreviewRate: (rate) => {
+    if (!isPreviewRate(rate)) return
+    const { playing, playbackRate } = get()
+    const shuttle = playing && playbackRate !== get().previewRate
+    set({
+      previewRate: rate,
+      playbackRate: shuttle ? playbackRate : playing ? rate : playbackRate,
+    })
+  },
 
   shuttleBackward: () => {
     const { playing, playbackRate, playhead, duration } = get()

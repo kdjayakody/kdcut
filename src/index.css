@@ -766,6 +766,20 @@ input[type="range"]::-moz-range-thumb {
   width: 90px;
 }
 
+.preview-rate select {
+  min-height: var(--control);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  padding: 0 6px;
+}
+
+.btn[aria-pressed="true"] {
+  background: var(--raised-hover);
+  color: var(--accent);
+}
+
 .btn.play {
   width: calc(var(--control) + 6px);
   height: calc(var(--control) + 6px);
