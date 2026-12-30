@@ -547,7 +547,11 @@ pub fn unlink_clips(state: &TimelineState, ids: &[String]) -> Result<TimelineSta
     Ok(next)
 }
 
-pub fn insert_clip(state: &TimelineState, clip: TimelineClip) -> Result<TimelineState, OpError> {
+pub fn insert_clip(
+    state: &TimelineState,
+    clip: TimelineClip,
+    new_clip_ids: &[String],
+) -> Result<TimelineState, OpError> {
     let track = state
         .tracks
         .iter()
@@ -561,7 +565,29 @@ pub fn insert_clip(state: &TimelineState, clip: TimelineClip) -> Result<Timeline
     }
     let mut incoming = clip;
     incoming.start = maybe_snap(state, incoming.start);
+    let min_dur = min_duration(state);
     let mut next = state.clone();
+    let mut prepared = Vec::with_capacity(next.clips.len() + 1);
+    let mut split_index = 0usize;
+    for item in next.clips {
+        if item.track_id == incoming.track_id
+            && item.start + 1e-9 < incoming.start
+            && clip_end(&item) > incoming.start + 1e-9
+        {
+            let new_id = new_clip_ids
+                .get(split_index)
+                .cloned()
+                .unwrap_or_else(|| format!("{}__ins", item.id));
+            split_index += 1;
+            if let Some((left, right)) = split_at(&item, incoming.start, &new_id, min_dur) {
+                prepared.push(left);
+                prepared.push(right);
+                continue;
+            }
+        }
+        prepared.push(item);
+    }
+    next.clips = prepared;
     shift_after(
         &mut next.clips,
         &incoming.track_id,

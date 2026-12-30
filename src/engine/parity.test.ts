@@ -116,6 +116,12 @@ describe('wasm differential parity', () => {
           { v: 1, type: 'SetInOut', inPoint: r3(rnd() * 3), outPoint: r3(4 + rnd() * 3) },
           { v: 1, type: 'LinkClips', ids, linkGroupId: 'lg' },
           { v: 1, type: 'PasteAttributes', ids: [id], attributes: { opacity: r3(rnd()), fadeIn: r3(rnd()) } },
+          {
+            v: 1,
+            type: 'InsertClip',
+            clip: { ...(clip(80) as object), id: 'ins' + i, start: t(), duration: r3(0.2 + rnd() * 2) } as never,
+            newClipIds: ['insplit' + i],
+          },
         ]
         for (const command of commands) {
           const fallback = applyFallbackCommand(state, command)

@@ -153,6 +153,12 @@ function verifyParity(core: WasmCore): boolean {
     { v: 1, type: 'LinkClips', ids: ['clip_1', 'clip_audio'], linkGroupId: 'link_1' },
     { v: 1, type: 'SlipClip', clipId: 'clip_1', delta: 0.25, sourceDuration: 5 },
     { v: 1, type: 'PasteAttributes', ids: ['clip_text'], attributes: { opacity: 0.5, fadeIn: 0.2 } },
+    {
+      v: 1,
+      type: 'InsertClip',
+      clip: { ...state.clips[0], id: 'clip_insert', start: 2, duration: 1, trimIn: 0, trimOut: 1 },
+      newClipIds: ['clip_insert_split'],
+    },
   ]
   const commandsMatch = commands.every((command) => {
     const fallback = applyFallbackCommand(state, command)

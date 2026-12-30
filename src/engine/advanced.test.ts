@@ -64,6 +64,35 @@ describe('advanced timeline commands', () => {
     expect(result.timeline.clips.find((item) => item.id === 'c1')?.start).toBe(1)
   })
 
+  it('splits a spanning clip when inserting in the middle', () => {
+    const result = applyFallbackCommand(
+      { ...state, clips: [clip('c1', 0, 4)] },
+      {
+        v: 1,
+        type: 'InsertClip',
+        clip: clip('freeze', 1.5, 2),
+        newClipIds: ['c1b'],
+      },
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const left = result.timeline.clips.find((item) => item.id === 'c1')
+    const right = result.timeline.clips.find((item) => item.id === 'c1b')
+    const inserted = result.timeline.clips.find((item) => item.id === 'freeze')
+    expect(left).toMatchObject({ start: 0, duration: 1.5, trimOut: 1.5 })
+    expect(inserted).toMatchObject({ start: 1.5, duration: 2 })
+    expect(right).toMatchObject({ start: 3.5, duration: 2.5, trimIn: 1.5 })
+    const overlaps = result.timeline.clips.filter((item) => item.trackId === 'track_video')
+    for (let i = 0; i < overlaps.length; i += 1) {
+      for (let j = i + 1; j < overlaps.length; j += 1) {
+        const a = overlaps[i]
+        const b = overlaps[j]
+        const separate = a.start + a.duration <= b.start + 1e-9 || b.start + b.duration <= a.start + 1e-9
+        expect(separate).toBe(true)
+      }
+    }
+  })
+
   it('slips a clip without moving it', () => {
     const result = applyFallbackCommand(
       { ...state, clips: [{ ...clip('c1', 0, 2), trimIn: 1, trimOut: 3 }] },

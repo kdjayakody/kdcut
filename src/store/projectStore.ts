@@ -1276,7 +1276,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       volume: 1,
       opacity: 1,
     }
-    const added = applyEngineCommand(engineState(get()), { v: 1, type: 'InsertClip', clip })
+    const added = applyEngineCommand(engineState(get()), {
+      v: 1, type: 'InsertClip', clip, newClipIds: [createId('clip')],
+    })
     if (!added.ok) {
       set({ statusMessage: added.error })
       return
@@ -1317,7 +1319,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       opacity: 1,
     }
     const command = mode === 'insert'
-      ? { v: 1 as const, type: 'InsertClip' as const, clip }
+      ? { v: 1 as const, type: 'InsertClip' as const, clip, newClipIds: [createId('clip')] }
       : mode === 'overwrite'
         ? { v: 1 as const, type: 'OverwriteClip' as const, clip, newClipIds: [createId('clip'), createId('clip')] }
         : { v: 1 as const, type: 'AppendClip' as const, clip }

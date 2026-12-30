@@ -47,7 +47,7 @@ Clip, track and marker objects use the same camelCase fields as the TypeScript t
 | `ReverseClip` | Play a video or audio clip backwards. |
 | `DetachAudio` / `RestoreAudio` | Split embedded video audio onto an audio track. |
 | `LinkClips` / `UnlinkClips` | Keep related clips in sync. |
-| `InsertClip` / `OverwriteClip` / `AppendClip` | Three-point style timeline placement. |
+| `InsertClip` / `OverwriteClip` / `AppendClip` | Three-point style timeline placement. Insert splits a clip that spans the insertion point, then pushes later clips right. The UI may supply `newClipIds` for those splits. |
 | `SlipClip` / `SlideClip` / `RollTrim` | Trim tools that keep surrounding layout. |
 | `PasteAttributes` | Copy fades, opacity, volume and transform onto other clips. |
 | `SetFrameRate` / `NormalizeFrames` | Project frame rate and frame-boundary rounding. |

@@ -54,7 +54,7 @@ export type EngineCommand =
   | { v: 1; type: 'RestoreAudio'; clipId: string }
   | { v: 1; type: 'LinkClips'; ids: string[]; linkGroupId: string }
   | { v: 1; type: 'UnlinkClips'; ids: string[] }
-  | { v: 1; type: 'InsertClip'; clip: TimelineClip }
+  | { v: 1; type: 'InsertClip'; clip: TimelineClip; newClipIds?: string[] }
   | { v: 1; type: 'OverwriteClip'; clip: TimelineClip; newClipIds: string[] }
   | { v: 1; type: 'AppendClip'; clip: TimelineClip }
   | { v: 1; type: 'SlipClip'; clipId: string; delta: number; sourceDuration: number | null }

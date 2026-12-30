@@ -435,7 +435,27 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
       if (track.locked) return fail('Track is locked')
       if (!compatibleTrack(command.clip, track)) return fail('Clip kind does not match the track')
       const clip = { ...cloneClip(command.clip), start: maybeSnap(state, command.clip.start) }
-      next.clips = shiftClipsAfter(next.clips, clip.trackId, clip.start, clip.duration, new Set())
+      const splitIds = command.newClipIds ?? []
+      let splitIndex = 0
+      const prepared: TimelineClip[] = []
+      for (const item of next.clips) {
+        if (item.trackId !== clip.trackId) {
+          prepared.push(item)
+          continue
+        }
+        const end = clipEnd(item)
+        if (item.start + 1e-9 < clip.start && end > clip.start + 1e-9) {
+          const newId = splitIds[splitIndex] ?? `${item.id}__ins`
+          splitIndex += 1
+          const parts = splitClipAt(item, clip.start, newId, minDur)
+          if (parts) {
+            prepared.push(parts[0], parts[1])
+            continue
+          }
+        }
+        prepared.push(item)
+      }
+      next.clips = shiftClipsAfter(prepared, clip.trackId, clip.start, clip.duration, new Set())
       next.clips.push(clip)
       return succeed(next, inverse, 'Inserted clip')
     }

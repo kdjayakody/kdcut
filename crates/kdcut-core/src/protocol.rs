@@ -576,7 +576,14 @@ fn apply_command(
                     .get("clip")
                     .ok_or_else(|| "Missing clip".to_string())?,
             )?;
-            let next = insert_clip(state, clip).map_err(|err| err.message)?;
+            let ids: Vec<String> = serde_json::from_value(
+                payload
+                    .get("newClipIds")
+                    .cloned()
+                    .unwrap_or_else(|| json!([])),
+            )
+            .unwrap_or_default();
+            let next = insert_clip(state, clip, &ids).map_err(|err| err.message)?;
             Ok((next, inverse, Some("Inserted clip".into())))
         }
         "OverwriteClip" => {
