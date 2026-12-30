@@ -1,7 +1,7 @@
 import { decoderSupports } from './codecSupport'
 import { demuxMedia } from './demux/demuxMedia'
 import { findSampleIndex, keyframeIndexAtOrBefore, type DemuxSample, type DemuxedMedia } from './demux/types'
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
 import type { MediaAsset } from '../types'
 
 export interface DecodedVideoFrame {

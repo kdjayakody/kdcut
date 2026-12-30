@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { labelTextColor } from '../lib/labels'
 import { createId } from '../lib/ids'
-import { saveMediaBlob } from '../lib/idb'
+import { saveMediaBlob } from '../lib/mediaStore'
 import { mediaRuntime } from '../engine/runtime'
 import { useProjectStore } from '../store/projectStore'
 import type { TimelineClip, TrackKind } from '../types'

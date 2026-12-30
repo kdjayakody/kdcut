@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { loadMediaBlob } from '../lib/idb'
+import { loadMediaBlob } from '../lib/mediaStore'
 import { mixChannelPeaks, slicePeaks } from '../lib/waveform'
 import type { MediaAsset, TimelineClip } from '../types'
 

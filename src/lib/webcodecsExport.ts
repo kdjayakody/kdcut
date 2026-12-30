@@ -5,7 +5,7 @@ import { DecodeScheduler } from './decodeScheduler'
 import { canUseWebCodecsExport, listExportFormats, type ExportContainer } from './codecSupport'
 import { muxMp4, type Mp4AudioSample, type Mp4VideoSample } from './mux/mp4Muxer'
 import { muxWebm, type MuxedAudioPacket, type MuxedFrame } from './webmMuxer'
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
 export interface WebCodecsExportOptions {
