@@ -109,6 +109,12 @@ export interface TimelineClip {
   voice?: VoiceEffectSettings
   audioDenoise?: number
   normalizeGain?: number
+  enhanceScale?: 1 | 2 | 4
+  slowMoMode?: 'sample' | 'blend' | 'flow'
+  stabilize?: { enabled: boolean; strength: number; crop: number }
+  stabilizeCache?: string
+  multicamGroupId?: string
+  multicamAngle?: number
 }
 
 export const PROJECT_FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const

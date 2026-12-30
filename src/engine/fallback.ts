@@ -112,6 +112,18 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
   if (patch.denoiseChroma !== undefined) next.denoiseChroma = Number.isFinite(patch.denoiseChroma) ? Math.min(1, Math.max(0, patch.denoiseChroma)) : clip.denoiseChroma
   if (patch.audioDenoise !== undefined) next.audioDenoise = Number.isFinite(patch.audioDenoise) ? Math.min(1, Math.max(0, patch.audioDenoise)) : clip.audioDenoise
   if (patch.normalizeGain !== undefined) next.normalizeGain = Number.isFinite(patch.normalizeGain) ? Math.min(8, Math.max(0, patch.normalizeGain)) : clip.normalizeGain
+  if (patch.enhanceScale !== undefined) next.enhanceScale = patch.enhanceScale === 4 ? 4 : patch.enhanceScale === 2 ? 2 : 1
+  if (patch.slowMoMode !== undefined) next.slowMoMode = patch.slowMoMode === 'blend' || patch.slowMoMode === 'flow' ? patch.slowMoMode : 'sample'
+  if (patch.stabilize !== undefined) next.stabilize = patch.stabilize
+  if (patch.stabilizeCache !== undefined) {
+    if (patch.stabilizeCache) next.stabilizeCache = patch.stabilizeCache
+    else delete next.stabilizeCache
+  }
+  if (patch.multicamGroupId !== undefined) {
+    if (patch.multicamGroupId) next.multicamGroupId = patch.multicamGroupId
+    else delete next.multicamGroupId
+  }
+  if (patch.multicamAngle !== undefined) next.multicamAngle = Number.isFinite(patch.multicamAngle) ? Math.max(0, patch.multicamAngle) : clip.multicamAngle
   if (patch.voice !== undefined) next.voice = patch.voice
   if (patch.linkGroupId !== undefined) {
     if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId

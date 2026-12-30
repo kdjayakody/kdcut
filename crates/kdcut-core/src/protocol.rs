@@ -205,6 +205,24 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("normalizeGain").and_then(Value::as_f64) {
         patch.normalize_gain = Some(v);
     }
+    if let Some(v) = value.get("enhanceScale").and_then(Value::as_f64) {
+        patch.enhance_scale = Some(v);
+    }
+    if let Some(v) = value.get("slowMoMode").and_then(Value::as_str) {
+        patch.slow_mo_mode = Some(v.to_string());
+    }
+    if let Some(stabilize) = value.get("stabilize") {
+        patch.stabilize = Some(stabilize.clone());
+    }
+    if let Some(cache) = value.get("stabilizeCache") {
+        patch.stabilize_cache = Some(cache.as_str().map(ToOwned::to_owned));
+    }
+    if let Some(group) = value.get("multicamGroupId") {
+        patch.multicam_group_id = Some(group.as_str().map(ToOwned::to_owned));
+    }
+    if let Some(v) = value.get("multicamAngle").and_then(Value::as_f64) {
+        patch.multicam_angle = Some(v);
+    }
     patch
 }
 

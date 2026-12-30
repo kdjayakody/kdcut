@@ -54,6 +54,12 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         voice: None,
         audio_denoise: None,
         normalize_gain: None,
+        enhance_scale: None,
+        slow_mo_mode: None,
+        stabilize: None,
+        stabilize_cache: None,
+        multicam_group_id: None,
+        multicam_angle: None,
     }
 }
 

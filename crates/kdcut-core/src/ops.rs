@@ -216,6 +216,12 @@ pub struct ClipPatch {
     pub voice: Option<serde_json::Value>,
     pub audio_denoise: Option<f64>,
     pub normalize_gain: Option<f64>,
+    pub enhance_scale: Option<f64>,
+    pub slow_mo_mode: Option<String>,
+    pub stabilize: Option<serde_json::Value>,
+    pub stabilize_cache: Option<Option<String>>,
+    pub multicam_group_id: Option<Option<String>>,
+    pub multicam_angle: Option<f64>,
 }
 
 pub fn update_clip(
@@ -385,6 +391,34 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
     }
     if let Some(value) = patch.normalize_gain {
         clip.normalize_gain = Some(clamp(value, 0.0, 8.0));
+    }
+    if let Some(value) = patch.enhance_scale {
+        clip.enhance_scale = Some(if (value - 4.0).abs() < 0.1 {
+            4.0
+        } else if (value - 2.0).abs() < 0.1 {
+            2.0
+        } else {
+            1.0
+        });
+    }
+    if let Some(mode) = &patch.slow_mo_mode {
+        clip.slow_mo_mode = Some(match mode.as_str() {
+            "blend" => "blend".into(),
+            "flow" => "flow".into(),
+            _ => "sample".into(),
+        });
+    }
+    if let Some(stabilize) = &patch.stabilize {
+        clip.stabilize = Some(stabilize.clone());
+    }
+    if let Some(cache) = &patch.stabilize_cache {
+        clip.stabilize_cache = cache.clone();
+    }
+    if let Some(group) = &patch.multicam_group_id {
+        clip.multicam_group_id = group.clone();
+    }
+    if let Some(angle) = patch.multicam_angle {
+        clip.multicam_angle = Some(angle.max(0.0));
     }
     if let Some(trim_in) = patch.trim_in {
         clip.trim_in = trim_in;

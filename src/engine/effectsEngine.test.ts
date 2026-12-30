@@ -52,4 +52,28 @@ describe('effect timeline commands', () => {
     expect(added.timeline.transitions?.[0]?.type).toBe('wipe')
     expect(added.timeline.transitions?.[0]?.duration).toBeLessThanOrEqual(2)
   })
+
+  it('stores enhance, slow-motion and stabilize clip settings', () => {
+    const updated = applyFallbackCommand(state, {
+      v: 1,
+      type: 'UpdateClip',
+      clipId: 'left',
+      patch: {
+        enhanceScale: 2,
+        slowMoMode: 'flow',
+        stabilize: { enabled: true, strength: 0.6, crop: 0.08 },
+        stabilizeCache: 'stabilize:left',
+        multicamGroupId: 'group',
+        multicamAngle: 2,
+      },
+      sourceDuration: 2,
+    })
+    expect(updated.ok).toBe(true)
+    if (!updated.ok) return
+    const clip = updated.timeline.clips.find((item) => item.id === 'left')
+    expect(clip?.enhanceScale).toBe(2)
+    expect(clip?.slowMoMode).toBe('flow')
+    expect(clip?.stabilize?.enabled).toBe(true)
+    expect(clip?.multicamAngle).toBe(2)
+  })
 })

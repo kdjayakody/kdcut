@@ -135,6 +135,18 @@ pub struct TimelineClip {
     pub audio_denoise: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub normalize_gain: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enhance_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slow_mo_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilize: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilize_cache: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multicam_group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multicam_angle: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

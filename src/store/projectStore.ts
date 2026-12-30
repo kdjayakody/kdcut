@@ -306,6 +306,14 @@ interface EditorState {
   resetProjectKeepMedia: () => Promise<void>
   hydrate: () => Promise<void>
   persist: () => void
+  commitDeviceEdit: (label: string, next: {
+    clips?: TimelineClip[]
+    tracks?: Track[]
+    markers?: TimelineMarker[]
+    assets?: MediaAsset[]
+    width?: number
+    height?: number
+  }) => void
   restoreSnapshot: (snapshot: ProjectSnapshot) => Promise<void>
   setPxPerSecond: (value: number, minimum?: number) => void
   setZoomMode: (mode: 'initial' | 'fit' | 'manual') => void
@@ -2008,6 +2016,21 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       hydrated: true,
       statusMessage: assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,
     })
+  },
+
+  commitDeviceEdit: (label, next) => {
+    set((state) => ({
+      clips: next.clips ?? state.clips,
+      tracks: next.tracks ?? state.tracks,
+      markers: next.markers ?? state.markers,
+      assets: next.assets ?? state.assets,
+      width: next.width ?? state.width,
+      height: next.height ?? state.height,
+      past: appendHistory(state.past, editorSnapshot(state, label)),
+      future: [],
+      statusMessage: label,
+    }))
+    get().persist()
   },
 
   persist: () => {
