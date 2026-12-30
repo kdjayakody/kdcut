@@ -4,7 +4,11 @@ import { clipPreservePitch, clipSpeed } from './clipSpeed'
 import { timeStretchBuffer } from './timeStretch'
 import { loadMediaBlob } from './idb'
 import { reverseAudioBuffer, reversedBufferOffset } from './reverseAudio'
-import type { MediaAsset, TimelineClip, Track } from '../types'
+import { processVoiceChannels, reduceNoiseChannel, voiceActive, clampVoice } from './audioDsp'
+import { applyGain, loudnessGain, measureLufs } from './loudness'
+import { duckingGain, panGains, trackGain, trackPan, transitionGainForClip } from './audioMixGraph'
+import { evaluateClipProp } from './keyframes'
+import type { MediaAsset, TimelineClip, TimelineTransition, Track } from '../types'
 
 const SAMPLE_RATE = 48000
 
@@ -19,6 +23,54 @@ async function decodeAsset(asset: MediaAsset, ctx: BaseAudioContext): Promise<Au
   }
 }
 
+export function processClipBuffer(
+  ctx: BaseAudioContext,
+  buffer: AudioBuffer,
+  clip: TimelineClip,
+): AudioBuffer {
+  const channels = Math.max(1, buffer.numberOfChannels)
+  const left = buffer.getChannelData(0)
+  const right = channels > 1 ? buffer.getChannelData(1) : left
+  let nextLeft: Float32Array = new Float32Array(left)
+  let nextRight: Float32Array = new Float32Array(right)
+  if (voiceActive(clip.voice)) {
+    const processed = processVoiceChannels(nextLeft, nextRight, clampVoice(clip.voice), buffer.sampleRate)
+    nextLeft = new Float32Array(processed.left)
+    nextRight = new Float32Array(processed.right)
+  }
+  if ((clip.audioDenoise ?? 0) > 0.01) {
+    nextLeft = new Float32Array(reduceNoiseChannel(nextLeft, clip.audioDenoise ?? 0, buffer.sampleRate))
+    nextRight = new Float32Array(reduceNoiseChannel(nextRight, clip.audioDenoise ?? 0, buffer.sampleRate))
+  }
+  if (Number.isFinite(clip.normalizeGain) && clip.normalizeGain !== undefined && Math.abs(clip.normalizeGain - 1) > 1e-4) {
+    applyGain([nextLeft, nextRight], clip.normalizeGain)
+  }
+  const out = ctx.createBuffer(2, buffer.length, buffer.sampleRate)
+  out.copyToChannel(new Float32Array(nextLeft), 0)
+  out.copyToChannel(new Float32Array(nextRight), 1)
+  return out
+}
+
+function scheduleClipGain(
+  gain: GainNode,
+  clip: TimelineClip,
+  clips: TimelineClip[],
+  transitions: TimelineTransition[] | undefined,
+  startTime: number,
+  mixStart: number,
+  mixEnd: number,
+  master: number,
+): void {
+  const steps = Math.max(2, Math.ceil((mixEnd - mixStart) * 40))
+  for (let i = 0; i <= steps; i += 1) {
+    const t = mixStart + ((mixEnd - mixStart) * i) / steps
+    const value = master * evaluateClipProp(clip, 'volume', t) * transitionGainForClip(clip, clips, transitions, t)
+    const when = Math.max(0, t - startTime)
+    if (i === 0) gain.gain.setValueAtTime(value, when)
+    else gain.gain.linearRampToValueAtTime(value, when)
+  }
+}
+
 export async function mixTimelineAudio(options: {
   clips: TimelineClip[]
   assets: MediaAsset[]
@@ -27,6 +79,8 @@ export async function mixTimelineAudio(options: {
   startTime?: number
   volume: number
   muted: boolean
+  transitions?: TimelineTransition[]
+  normalizeTarget?: number | null
 }): Promise<AudioBuffer> {
   const startTime = Math.max(0, options.startTime ?? 0)
   const duration = Math.max(0.1, options.duration)
@@ -35,13 +89,52 @@ export async function mixTimelineAudio(options: {
   const assets = new Map(options.assets.map((asset) => [asset.id, asset]))
   const decoded = new Map<string, AudioBuffer | null>()
   const trackBuses = new Map<string, AudioNode>()
+  const master = offline.createGain()
+  master.gain.value = 1
+  master.connect(offline.destination)
 
   for (const track of options.tracks) {
     const input = offline.createGain()
+    input.gain.value = trackGain(track)
     const eqed = connectEq(offline, input, clampEq(track.eq))
     const compressed = connectCompressor(offline, eqed, track.compressor ?? DEFAULT_COMPRESSOR)
-    compressed.connect(offline.destination)
+    const splitter = offline.createChannelSplitter(2)
+    const merger = offline.createChannelMerger(2)
+    const left = offline.createGain()
+    const right = offline.createGain()
+    const pans = panGains(trackPan(track))
+    left.gain.value = pans.left
+    right.gain.value = pans.right
+    compressed.connect(splitter)
+    splitter.connect(left, 0)
+    splitter.connect(right, 1)
+    left.connect(merger, 0, 0)
+    right.connect(merger, 0, 1)
+    merger.connect(master)
     trackBuses.set(track.id, input)
+  }
+
+  const voiceTracks = new Set(options.tracks.filter((track) => track.role === 'voice').map((track) => track.id))
+  const duckAmount = options.tracks.some((track) => track.duck || track.role === 'music') ? 0.65 : 0
+  let voiceEnvelope: Float32Array | null = null
+  if (duckAmount > 0 && voiceTracks.size > 0) {
+    voiceEnvelope = new Float32Array(frames)
+    for (const clip of options.clips) {
+      if (!clip.assetId || !voiceTracks.has(clip.trackId)) continue
+      const asset = assets.get(clip.assetId)
+      if (!asset || asset.kind === 'image') continue
+      if (!decoded.has(asset.id)) decoded.set(asset.id, await decodeAsset(asset, offline))
+      const buffer = decoded.get(asset.id)
+      if (!buffer) continue
+      const left = buffer.getChannelData(0)
+      for (let i = 0; i < frames; i += 1) {
+        const timelineTime = startTime + i / SAMPLE_RATE
+        if (timelineTime < clip.start || timelineTime >= clip.start + clip.duration) continue
+        const sourceTime = clip.trimIn + (timelineTime - clip.start) * clipSpeed(clip)
+        const index = Math.min(left.length - 1, Math.max(0, Math.round(sourceTime * buffer.sampleRate)))
+        voiceEnvelope[i] = Math.max(voiceEnvelope[i], Math.abs(left[index] ?? 0))
+      }
+    }
   }
 
   for (const clip of options.clips) {
@@ -56,28 +149,52 @@ export async function mixTimelineAudio(options: {
 
     const clipStart = clip.start
     const clipEnd = clip.start + clip.duration
-    const mixStart = Math.max(startTime, clipStart)
-    const mixEnd = Math.min(startTime + duration, clipEnd)
+    const transitionPad = 2
+    const mixStart = Math.max(startTime, clipStart - transitionPad)
+    const mixEnd = Math.min(startTime + duration, clipEnd + transitionPad)
     if (mixEnd <= mixStart) continue
+    const audibleStart = Math.max(mixStart, clipStart)
+    const audibleEnd = Math.min(mixEnd, clipEnd)
+    if (audibleEnd <= audibleStart && !options.transitions?.some((item) => item.leftClipId === clip.id || item.rightClipId === clip.id)) {
+      continue
+    }
 
     const speed = clipSpeed(clip)
     const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4
     let sourceBuffer = clip.reversed ? reverseAudioBuffer(offline, buffer) : buffer
     if (keepPitch) sourceBuffer = timeStretchBuffer(offline, sourceBuffer, speed)
+    sourceBuffer = processClipBuffer(offline, sourceBuffer, clip)
     const source = offline.createBufferSource()
     source.buffer = sourceBuffer
-    // A stretched buffer already runs at the clip speed, so play it back at rate 1 to keep the pitch.
     source.playbackRate.value = keepPitch ? 1 : speed
     const eqed = connectEq(offline, source, clampEq(clip.eq))
     const compressed = connectCompressor(offline, eqed, clip.compressor ?? DEFAULT_COMPRESSOR)
     const gain = offline.createGain()
-    const volume = options.muted ? 0 : options.volume * clip.volume
-    gain.gain.value = volume
+    const volume = options.muted ? 0 : options.volume
+    scheduleClipGain(gain, clip, options.clips, options.transitions, startTime, Math.max(startTime, clipStart), Math.min(startTime + duration, clipEnd), volume)
     compressed.connect(gain)
-    gain.connect(trackBuses.get(clip.trackId) ?? offline.destination)
+    const track = options.tracks.find((item) => item.id === clip.trackId)
+    if (voiceEnvelope && duckAmount > 0 && (track?.duck || track?.role === 'music')) {
+      const duck = offline.createGain()
+      const steps = Math.max(2, Math.ceil(duration * 40))
+      for (let i = 0; i <= steps; i += 1) {
+        const index = Math.min(voiceEnvelope.length - 1, Math.round((i / steps) * (voiceEnvelope.length - 1)))
+        const value = duckingGain({ enabled: true, amount: duckAmount, voiceEnergy: voiceEnvelope[index] ?? 0, threshold: 0.03 })
+        const when = (duration * i) / steps
+        if (i === 0) duck.gain.setValueAtTime(value, when)
+        else duck.gain.linearRampToValueAtTime(value, when)
+      }
+      gain.connect(duck)
+      duck.connect(trackBuses.get(clip.trackId) ?? master)
+    } else {
+      gain.connect(trackBuses.get(clip.trackId) ?? master)
+    }
 
-    const localStart = mixStart - clip.start
-    const playDuration = mixEnd - mixStart
+    const playStart = Math.max(startTime, clipStart)
+    const playEnd = Math.min(startTime + duration, clipEnd)
+    if (playEnd <= playStart) continue
+    const localStart = playStart - clip.start
+    const playDuration = playEnd - playStart
     const sourceTime = clip.reversed
       ? clip.trimOut - localStart * speed
       : clip.trimIn + localStart * speed
@@ -85,10 +202,17 @@ export async function mixTimelineAudio(options: {
       ? reversedBufferOffset(sourceBuffer.duration, keepPitch ? sourceTime / speed : sourceTime)
       : (keepPitch ? sourceTime / speed : sourceTime)
     const sourceDuration = keepPitch ? playDuration : playDuration * speed
-    source.start(mixStart - startTime, Math.max(0, sourceOffset), sourceDuration)
+    source.start(playStart - startTime, Math.max(0, sourceOffset), sourceDuration)
   }
 
-  return offline.startRendering()
+  let rendered = await offline.startRendering()
+
+  if (options.normalizeTarget != null && Number.isFinite(options.normalizeTarget)) {
+    const measured = measureLufs([rendered.getChannelData(0), rendered.getChannelData(1)], rendered.sampleRate)
+    applyGain([rendered.getChannelData(0), rendered.getChannelData(1)], loudnessGain(measured, options.normalizeTarget))
+  }
+
+  return rendered
 }
 
 export function pickAudioRecorderMimeType(): string {
@@ -111,4 +235,23 @@ export function extensionForAudioMime(mimeType: string): string {
   if (mimeType.includes('ogg') || mimeType.includes('opus')) return 'opus'
   if (mimeType.includes('webm')) return 'webm'
   return 'wav'
+}
+
+export async function measureClipLoudness(
+  clip: TimelineClip,
+  assets: MediaAsset[],
+  tracks: Track[],
+): Promise<{ measured: number; target: number; gain: number }> {
+  const mixed = await mixTimelineAudio({
+    clips: [clip],
+    assets,
+    tracks,
+    duration: Math.max(0.1, clip.duration),
+    startTime: clip.start,
+    volume: 1,
+    muted: false,
+  })
+  const measured = measureLufs([mixed.getChannelData(0), mixed.getChannelData(1)], mixed.sampleRate)
+  const target = -14
+  return { measured, target, gain: loudnessGain(measured, target) }
 }

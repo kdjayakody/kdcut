@@ -17,6 +17,7 @@ import { Icon, type IconName } from './Icon'
 import { Range } from './Range'
 import { ClipContextMenu } from './ClipContextMenu'
 import { ClipWaveform } from './ClipWaveform'
+import { loadAudioScrubEnabled, playScrubGrain, saveAudioScrubEnabled } from '../lib/audioScrub'
 
 const TRACK_ICONS: Record<TrackKind, IconName> = { video: 'video', text: 'text', audio: 'audio' }
 
@@ -506,7 +507,18 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           <Icon name="marker" />
           <span className="btn-label">Marker</span>
         </button>
-        <span className="toolbar-spacer" />
+          <label className="field-inline" htmlFor="audio-scrub">
+            <input
+              id="audio-scrub"
+              name="audio-scrub"
+              data-testid="audio-scrub"
+              type="checkbox"
+              defaultChecked={loadAudioScrubEnabled()}
+              onChange={(event) => saveAudioScrubEnabled(event.target.checked)}
+            />
+            Audio scrub
+          </label>
+          <span className="toolbar-spacer" />
         <button
           type="button"
           className="btn btn-quiet btn-icon zoom-step"
@@ -648,7 +660,17 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
               const rect = lane.getBoundingClientRect()
               selectMarker(null)
               setPlaying(false)
-              setPlayhead((event.clientX - rect.left - labelWidth) / pxPerSecond)
+              const time = (event.clientX - rect.left - labelWidth) / pxPerSecond
+              setPlayhead(time)
+              void playScrubGrain(time, clips, assets)
+            }}
+            onPointerMove={(event) => {
+              if (event.buttons !== 1) return
+              if ((event.target as HTMLElement).closest('.timeline-marker')) return
+              const rect = event.currentTarget.getBoundingClientRect()
+              const time = (event.clientX - rect.left - labelWidth) / pxPerSecond
+              setPlayhead(time)
+              void playScrubGrain(time, clips, assets)
             }}
           >
             {ticks.map((tick) => (
@@ -671,6 +693,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 key={marker.id}
                 type="button"
                 className={`timeline-marker ${selectedMarkerId === marker.id ? 'selected' : ''}`}
+                data-at-start={marker.time <= 0.001 ? 'true' : undefined}
                 data-testid="timeline-marker"
                 title={`${marker.label} (${marker.time.toFixed(2)}s)`}
                 aria-label={`${marker.label} at ${marker.time.toFixed(2)} s`}

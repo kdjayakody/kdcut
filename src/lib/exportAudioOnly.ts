@@ -12,6 +12,7 @@ export async function exportAudioOnly(options: {
   startTime?: number
   volume: number
   muted: boolean
+  transitions?: import('../types').TimelineTransition[]
   format: AudioExportFormat
   fileName: string
   onProgress?: (progress: number) => void
