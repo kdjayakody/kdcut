@@ -4,9 +4,11 @@ export function clamp(value: number, min: number, max: number): number {
 
 export function formatTimecode(seconds: number, fps = 30): string {
   const safe = Math.max(0, seconds)
-  const totalFrames = Math.round(safe * fps)
-  const frames = totalFrames % fps
-  const totalSeconds = Math.floor(totalFrames / fps)
+  const rate = fps > 0 ? fps : 30
+  const whole = Math.max(1, Math.round(rate))
+  const totalFrames = Math.round(safe * rate)
+  const frames = totalFrames % whole
+  const totalSeconds = Math.floor(totalFrames / whole)
   const s = totalSeconds % 60
   const m = Math.floor(totalSeconds / 60) % 60
   const h = Math.floor(totalSeconds / 3600)

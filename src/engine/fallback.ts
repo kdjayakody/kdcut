@@ -1,7 +1,9 @@
 import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
+import { snapToFrame } from '../lib/frames'
 import { clamp, snapTime } from '../lib/time'
 import { MIN_CLIP_DURATION, type TimelineClip, type TimelineMarker } from '../types'
+import { applyAdvancedCommand, cloneTimeline, inverseTimeline, lockedClipIds } from './advanced'
 import {
   ENGINE_PROTOCOL_VERSION,
   type EngineCommand,
@@ -24,22 +26,15 @@ export function seekLimit(clips: TimelineClip[], markers: TimelineMarker[]): num
 }
 
 function cloneState(state: TimelineState): TimelineState {
-  return {
-    clips: state.clips.map((clip) => ({ ...clip })),
-    tracks: state.tracks.map((track) => ({ ...track })),
-    markers: state.markers.map((marker) => ({ ...marker })),
-    playhead: state.playhead,
-  }
+  return cloneTimeline(state)
 }
 
 function inverseOf(state: TimelineState): EngineCommand {
-  return {
-    v: 1,
-    type: 'ReplaceTimeline',
-    clips: state.clips.map((clip) => ({ ...clip })),
-    markers: state.markers.map((marker) => ({ ...marker })),
-    playhead: state.playhead,
-  }
+  return inverseTimeline(state)
+}
+
+function clipOnLockedTrack(state: TimelineState, clipId: string): boolean {
+  return lockedClipIds(state, [clipId])
 }
 
 function fail(error: string): EngineResult {
@@ -84,10 +79,26 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     next.fontSize = Number.isFinite(patch.fontSize) ? clamp(patch.fontSize, 12, 160) : clip.fontSize
   }
   if (patch.x !== undefined) {
-    next.x = Number.isFinite(patch.x) ? clamp(patch.x, 0, 1) : clip.x
+    const max = clip.kind === 'text' ? 1 : 2
+    const min = clip.kind === 'text' ? 0 : -1
+    next.x = Number.isFinite(patch.x) ? clamp(patch.x, min, max) : clip.x
   }
   if (patch.y !== undefined) {
-    next.y = Number.isFinite(patch.y) ? clamp(patch.y, 0, 1) : clip.y
+    const max = clip.kind === 'text' ? 1 : 2
+    const min = clip.kind === 'text' ? 0 : -1
+    next.y = Number.isFinite(patch.y) ? clamp(patch.y, min, max) : clip.y
+  }
+  if (patch.scale !== undefined) {
+    next.scale = Number.isFinite(patch.scale) ? clamp(patch.scale, 0.05, 8) : clip.scale
+  }
+  if (patch.rotation !== undefined) {
+    next.rotation = Number.isFinite(patch.rotation) ? patch.rotation : clip.rotation
+  }
+  if (patch.reversed !== undefined) next.reversed = Boolean(patch.reversed)
+  if (patch.muteEmbeddedAudio !== undefined) next.muteEmbeddedAudio = Boolean(patch.muteEmbeddedAudio)
+  if (patch.linkGroupId !== undefined) {
+    if (patch.linkGroupId) next.linkGroupId = patch.linkGroupId
+    else delete next.linkGroupId
   }
   if (patch.duration !== undefined) {
     const validDuration = Number.isFinite(patch.duration) ? patch.duration : clip.duration
@@ -142,6 +153,9 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       `Unsupported engine protocol version ${command.v}; this engine speaks version ${ENGINE_PROTOCOL_VERSION}.`,
     )
   }
+  const advanced = applyAdvancedCommand(state, command)
+  if (advanced) return advanced
+
   const inverse = inverseOf(state)
   const next = cloneState(state)
 
@@ -149,6 +163,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
     case 'SplitClip': {
       const clip = next.clips.find((item) => item.id === command.clipId)
       if (!clip) return fail('Clip not found')
+      if (clipOnLockedTrack(next, clip.id)) return fail('Track is locked')
       const offset = command.playhead - clip.start
       const tolerance = Number.EPSILON * Math.max(1, command.playhead, clip.start + clip.duration) * 2
       if (Math.min(offset, clip.duration - offset) + tolerance < MIN_CLIP_DURATION) {
@@ -174,6 +189,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       return succeed(next, inverse, 'Clip split at playhead')
     }
     case 'TrimClip': {
+      if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
       next.clips = next.clips.map((clip) => {
         if (clip.id !== command.clipId) return clip
         const limit = sourceDuration(clip, command.sourceDuration)
@@ -210,20 +226,33 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       return succeed(clampPlayhead(next), inverse)
     }
     case 'MoveClip': {
+      if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
+      if (command.trackId && next.tracks.find((track) => track.id === command.trackId)?.locked) {
+        return fail('Track is locked')
+      }
       next.clips = next.clips.map((clip) =>
-        clip.id === command.clipId ? { ...clip, start: Math.max(0, command.start) } : clip,
+        clip.id === command.clipId
+          ? { ...clip, start: Math.max(0, command.start), ...(command.trackId ? { trackId: command.trackId } : {}) }
+          : clip,
       )
       return succeed(clampPlayhead(next), inverse)
     }
     case 'MoveClips': {
-      const byId = new Map(command.updates.map((item) => [item.id, Math.max(0, snapTime(item.start))]))
+      if (lockedClipIds(next, command.updates.map((item) => item.id))) return fail('Track is locked')
+      const byId = new Map(command.updates.map((item) => [item.id, item]))
       next.clips = next.clips.map((clip) => {
-        const start = byId.get(clip.id)
-        return start === undefined ? clip : { ...clip, start }
+        const update = byId.get(clip.id)
+        if (!update) return clip
+        return {
+          ...clip,
+          start: Math.max(0, snapTime(update.start)),
+          ...(update.trackId ? { trackId: update.trackId } : {}),
+        }
       })
       return succeed(clampPlayhead(next), inverse)
     }
     case 'DeleteClips': {
+      if (lockedClipIds(next, command.ids)) return fail('Track is locked')
       const ids = new Set(command.ids)
       next.clips = next.clips.filter((clip) => !ids.has(clip.id))
       return succeed(clampPlayhead(next), inverse)
@@ -232,6 +261,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       next.clips = [...next.clips, { ...command.clip }]
       return succeed(next, inverse)
     case 'UpdateClip':
+      if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
       next.clips = next.clips.map((clip) =>
         clip.id === command.clipId ? applyPatch(clip, command.patch, command.sourceDuration) : clip,
       )
@@ -281,9 +311,11 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
     case 'DeleteMarker':
       next.markers = next.markers.filter((marker) => marker.id !== command.id)
       return succeed(next, inverse)
-    case 'SetPlayhead':
-      next.playhead = clamp(command.time, 0, seekLimit(next.clips, next.markers))
+    case 'SetPlayhead': {
+      const snapped = next.frameRate === undefined ? command.time : snapToFrame(command.time, next.frameRate)
+      next.playhead = clamp(snapped, 0, seekLimit(next.clips, next.markers))
       return succeed(next, inverse)
+    }
     case 'PasteClips':
     case 'DuplicateClips':
       next.clips = [...next.clips, ...command.clips.map((clip) => ({ ...clip }))]
@@ -292,6 +324,10 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       next.clips = command.clips.map((clip) => ({ ...clip }))
       if (command.markers) next.markers = command.markers.map((marker) => ({ ...marker }))
       if (command.playhead !== undefined) next.playhead = command.playhead
+      if (command.tracks) next.tracks = command.tracks.map((track) => ({ ...track }))
+      if (command.frameRate !== undefined) next.frameRate = command.frameRate
+      if (command.inPoint !== undefined) next.inPoint = command.inPoint
+      if (command.outPoint !== undefined) next.outPoint = command.outPoint
       return succeed(clampPlayhead(next), inverse)
     default:
       return fail('Unknown command')

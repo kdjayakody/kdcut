@@ -1,4 +1,5 @@
 import type { ProjectSnapshot, TimelineClip, TimelineMarker, Track } from '../types'
+import type { ClipAttributes } from '../lib/clipAttrs'
 
 export const ENGINE_PROTOCOL_VERSION = 1
 
@@ -7,13 +8,16 @@ export interface TimelineState {
   tracks: Track[]
   markers: TimelineMarker[]
   playhead: number
+  frameRate?: number
+  inPoint?: number | null
+  outPoint?: number | null
 }
 
 export type EngineCommand =
   | { v: 1; type: 'SplitClip'; clipId: string; playhead: number; newClipId: string }
   | { v: 1; type: 'TrimClip'; clipId: string; edge: 'start' | 'end'; time: number; sourceDuration: number | null }
-  | { v: 1; type: 'MoveClip'; clipId: string; start: number }
-  | { v: 1; type: 'MoveClips'; updates: Array<{ id: string; start: number }> }
+  | { v: 1; type: 'MoveClip'; clipId: string; start: number; trackId?: string }
+  | { v: 1; type: 'MoveClips'; updates: Array<{ id: string; start: number; trackId?: string }> }
   | { v: 1; type: 'DeleteClips'; ids: string[] }
   | { v: 1; type: 'AddClip'; clip: TimelineClip }
   | { v: 1; type: 'UpdateClip'; clipId: string; patch: Partial<TimelineClip>; sourceDuration: number | null }
@@ -25,7 +29,42 @@ export type EngineCommand =
   | { v: 1; type: 'SetPlayhead'; time: number }
   | { v: 1; type: 'PasteClips'; clips: TimelineClip[] }
   | { v: 1; type: 'DuplicateClips'; clips: TimelineClip[] }
-  | { v: 1; type: 'ReplaceTimeline'; clips: TimelineClip[]; markers?: TimelineMarker[]; playhead?: number }
+  | {
+      v: 1
+      type: 'ReplaceTimeline'
+      clips: TimelineClip[]
+      markers?: TimelineMarker[]
+      playhead?: number
+      tracks?: Track[]
+      frameRate?: number
+      inPoint?: number | null
+      outPoint?: number | null
+    }
+  | { v: 1; type: 'AddTrack'; track: Track }
+  | { v: 1; type: 'RemoveTrack'; trackId: string }
+  | { v: 1; type: 'ReorderTracks'; trackIds: string[] }
+  | { v: 1; type: 'UpdateTrack'; trackId: string; patch: Partial<Track> }
+  | { v: 1; type: 'RippleDelete'; ids: string[] }
+  | { v: 1; type: 'RippleTrim'; clipId: string; edge: 'start' | 'end'; time: number; sourceDuration: number | null }
+  | { v: 1; type: 'CloseGap'; trackId: string; time: number }
+  | { v: 1; type: 'SetClipTransform'; clipId: string; patch: Partial<TimelineClip> }
+  | { v: 1; type: 'ResetClipTransform'; clipId: string }
+  | { v: 1; type: 'ReverseClip'; clipId: string; reversed: boolean }
+  | { v: 1; type: 'DetachAudio'; clipId: string; audioClip: TimelineClip; linkGroupId?: string }
+  | { v: 1; type: 'RestoreAudio'; clipId: string }
+  | { v: 1; type: 'LinkClips'; ids: string[]; linkGroupId: string }
+  | { v: 1; type: 'UnlinkClips'; ids: string[] }
+  | { v: 1; type: 'InsertClip'; clip: TimelineClip }
+  | { v: 1; type: 'OverwriteClip'; clip: TimelineClip; newClipIds: string[] }
+  | { v: 1; type: 'AppendClip'; clip: TimelineClip }
+  | { v: 1; type: 'SlipClip'; clipId: string; delta: number; sourceDuration: number | null }
+  | { v: 1; type: 'SlideClip'; clipId: string; start: number; sourceDurations: Record<string, number | null> }
+  | { v: 1; type: 'RollTrim'; leftClipId: string; rightClipId: string; time: number; sourceDurations: Record<string, number | null> }
+  | { v: 1; type: 'PasteAttributes'; ids: string[]; attributes: ClipAttributes }
+  | { v: 1; type: 'SetFrameRate'; frameRate: number }
+  | { v: 1; type: 'SetInOut'; inPoint: number | null; outPoint: number | null }
+  | { v: 1; type: 'ClearInOut' }
+  | { v: 1; type: 'NormalizeFrames' }
 
 export type EngineQuery =
   | { v: 1; type: 'TimelineSnapshot' }

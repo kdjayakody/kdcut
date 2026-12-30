@@ -26,6 +26,13 @@ fn video_clip() -> TimelineClip {
         label_color: None,
         x: None,
         y: None,
+        scale: None,
+        rotation: None,
+        crop: None,
+        fit: None,
+        reversed: None,
+        mute_embedded_audio: None,
+        link_group_id: None,
     }
 }
 
@@ -35,6 +42,9 @@ fn state_with(clip: TimelineClip) -> TimelineState {
         tracks: vec![],
         markers: vec![],
         playhead: 0.0,
+        frame_rate: None,
+        in_point: None,
+        out_point: None,
     }
 }
 

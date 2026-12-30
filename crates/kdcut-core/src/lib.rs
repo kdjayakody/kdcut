@@ -1,6 +1,7 @@
 mod fade;
 pub mod model;
 pub mod ops;
+pub mod ops_ext;
 mod protocol;
 mod time;
 
@@ -77,6 +78,13 @@ mod tests {
             label_color: None,
             x: None,
             y: None,
+            scale: None,
+            rotation: None,
+            crop: None,
+            fit: None,
+            reversed: None,
+            mute_embedded_audio: None,
+            link_group_id: None,
         }
     }
 
@@ -96,6 +104,9 @@ mod tests {
             tracks: vec![],
             markers: vec![],
             playhead: 2.0,
+            frame_rate: None,
+            in_point: None,
+            out_point: None,
         };
         let (next, message) = crate::ops::split_clip(&state, "clip_1", 2.0, "clip_2").unwrap();
         assert_eq!(message, "Clip split at playhead");

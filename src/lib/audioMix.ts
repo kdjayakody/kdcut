@@ -61,6 +61,7 @@ export function trackIsAudible(track: Track, tracks: Track[]): boolean {
 }
 
 export function clipIsAudible(clip: TimelineClip, tracks: Track[]): boolean {
+  if (clip.muteEmbeddedAudio) return false
   const track = tracks.find((item) => item.id === clip.trackId)
   if (!track) return true
   return trackIsAudible(track, tracks)

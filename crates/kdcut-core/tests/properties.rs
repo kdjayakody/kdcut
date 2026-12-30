@@ -37,6 +37,13 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         label_color: None,
         x: None,
         y: None,
+        scale: None,
+        rotation: None,
+        crop: None,
+        fit: None,
+        reversed: None,
+        mute_embedded_audio: None,
+        link_group_id: None,
     }
 }
 
@@ -80,6 +87,9 @@ proptest! {
             clips: vec![video("clip_1", 0.0, 5.0)],
             tracks: vec![],
             markers: vec![],
+            frame_rate: None,
+            in_point: None,
+            out_point: None,
             playhead: 0.0,
         };
         assert_invariants(&state, source);

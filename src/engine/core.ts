@@ -48,8 +48,12 @@ function deepEqual(left: unknown, right: unknown): boolean {
 function timelinesMatch(left: TimelineState, right: TimelineState): boolean {
   return (
     deepEqual(left.clips, right.clips) &&
+    deepEqual(left.tracks, right.tracks) &&
     deepEqual(left.markers, right.markers) &&
-    deepEqual(left.playhead, right.playhead)
+    deepEqual(left.playhead, right.playhead) &&
+    deepEqual(left.frameRate, right.frameRate) &&
+    deepEqual(left.inPoint, right.inPoint) &&
+    deepEqual(left.outPoint, right.outPoint)
   )
 }
 
@@ -104,7 +108,11 @@ function verifyParity(core: WasmCore): boolean {
         opacity: 1,
       },
     ],
-    tracks: [],
+    tracks: [
+      { id: 'track_video', kind: 'video', name: 'V1  Video / Image' },
+      { id: 'track_text', kind: 'text', name: 'T1  Text Overlay' },
+      { id: 'track_audio', kind: 'audio', name: 'A1  Audio' },
+    ],
     markers: [
       { id: 'marker_1', time: 1.5, label: 'Marker 1', color: '#facc15' },
       { id: 'marker_2', time: 6.5, label: 'Marker 2', color: '#facc15' },
@@ -137,6 +145,14 @@ function verifyParity(core: WasmCore): boolean {
     { v: 1, type: 'SetPlayhead', time: 99 },
     { v: 1, type: 'PasteClips', clips: [pasted] },
     { v: 1, type: 'DuplicateClips', clips: [{ ...pasted, id: 'clip_dup' }] },
+    { v: 1, type: 'AddTrack', track: { id: 'track_video_2', kind: 'video', name: 'V2  Video / Image' } },
+    { v: 1, type: 'RippleDelete', ids: ['clip_1'] },
+    { v: 1, type: 'SetFrameRate', frameRate: 24 },
+    { v: 1, type: 'SetInOut', inPoint: 0.5, outPoint: 2 },
+    { v: 1, type: 'ReverseClip', clipId: 'clip_1', reversed: true },
+    { v: 1, type: 'LinkClips', ids: ['clip_1', 'clip_audio'], linkGroupId: 'link_1' },
+    { v: 1, type: 'SlipClip', clipId: 'clip_1', delta: 0.25, sourceDuration: 5 },
+    { v: 1, type: 'PasteAttributes', ids: ['clip_text'], attributes: { opacity: 0.5, fadeIn: 0.2 } },
   ]
   const commandsMatch = commands.every((command) => {
     const fallback = applyFallbackCommand(state, command)

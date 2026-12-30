@@ -175,6 +175,11 @@ pub struct ClipPatch {
     pub font_size: Option<f64>,
     pub x: Option<f64>,
     pub y: Option<f64>,
+    pub scale: Option<f64>,
+    pub rotation: Option<f64>,
+    pub reversed: Option<bool>,
+    pub mute_embedded_audio: Option<bool>,
+    pub link_group_id: Option<Option<String>>,
     pub text: Option<String>,
     pub color: Option<String>,
     pub name: Option<String>,
@@ -235,18 +240,51 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
         });
     }
     if let Some(x) = patch.x {
+        let (min, max) = if clip.kind == crate::model::ClipKind::Text {
+            (0.0, 1.0)
+        } else {
+            (-1.0, 2.0)
+        };
         clip.x = Some(if x.is_finite() {
-            clamp(x, 0.0, 1.0)
+            clamp(x, min, max)
         } else {
             original.x.unwrap_or(x)
         });
     }
     if let Some(y) = patch.y {
+        let (min, max) = if clip.kind == crate::model::ClipKind::Text {
+            (0.0, 1.0)
+        } else {
+            (-1.0, 2.0)
+        };
         clip.y = Some(if y.is_finite() {
-            clamp(y, 0.0, 1.0)
+            clamp(y, min, max)
         } else {
             original.y.unwrap_or(y)
         });
+    }
+    if let Some(scale) = patch.scale {
+        clip.scale = Some(if scale.is_finite() {
+            clamp(scale, 0.05, 8.0)
+        } else {
+            original.scale.unwrap_or(scale)
+        });
+    }
+    if let Some(rotation) = patch.rotation {
+        clip.rotation = Some(if rotation.is_finite() {
+            rotation
+        } else {
+            original.rotation.unwrap_or(rotation)
+        });
+    }
+    if let Some(reversed) = patch.reversed {
+        clip.reversed = Some(reversed);
+    }
+    if let Some(mute) = patch.mute_embedded_audio {
+        clip.mute_embedded_audio = Some(mute);
+    }
+    if let Some(link) = &patch.link_group_id {
+        clip.link_group_id = link.clone();
     }
     if let Some(text) = &patch.text {
         clip.text = Some(text.clone());
@@ -418,7 +456,11 @@ pub fn delete_marker(state: &TimelineState, id: &str) -> TimelineState {
 pub fn set_playhead(state: &TimelineState, time: f64) -> TimelineState {
     let mut next = state.clone();
     let limit = seek_limit(&next.clips, &next.markers);
-    next.playhead = clamp(time, 0.0, limit);
+    let snapped = match state.frame_rate {
+        Some(fps) if fps > 0.0 => crate::ops_ext::snap_to_frame(time, fps),
+        _ => time,
+    };
+    next.playhead = clamp(snapped, 0.0, limit);
     next
 }
 

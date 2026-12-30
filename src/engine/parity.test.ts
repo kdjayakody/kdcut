@@ -108,6 +108,14 @@ describe('wasm differential parity', () => {
           { v: 1, type: 'SetPlayhead', time: t() },
           { v: 1, type: 'PasteClips', clips: [clip(50), clip(51)] as never },
           { v: 1, type: 'DuplicateClips', clips: [clip(60)] as never },
+          { v: 1, type: 'AddTrack', track: { id: 'tv2', kind: 'video', name: 'V2' } },
+          { v: 1, type: 'RippleDelete', ids: [id] },
+          { v: 1, type: 'SlipClip', clipId: id, delta: t(), sourceDuration: src() },
+          { v: 1, type: 'ReverseClip', clipId: id, reversed: rnd() < 0.5 },
+          { v: 1, type: 'SetFrameRate', frameRate: pick([24, 25, 30, 60]) },
+          { v: 1, type: 'SetInOut', inPoint: r3(rnd() * 3), outPoint: r3(4 + rnd() * 3) },
+          { v: 1, type: 'LinkClips', ids, linkGroupId: 'lg' },
+          { v: 1, type: 'PasteAttributes', ids: [id], attributes: { opacity: r3(rnd()), fadeIn: r3(rnd()) } },
         ]
         for (const command of commands) {
           const fallback = applyFallbackCommand(state, command)
