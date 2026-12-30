@@ -1,4 +1,4 @@
-/** Minimal WebM muxer for locally encoded VP8 frames. No network, no wasm. */
+/** Minimal WebM muxer for locally encoded frames. No network, no wasm. */
 
 function concat(parts: Uint8Array[]): Uint8Array {
   const size = parts.reduce((sum, part) => sum + part.length, 0)
@@ -54,11 +54,36 @@ export interface MuxedFrame {
   data: Uint8Array
 }
 
+export interface MuxedAudioPacket {
+  timestampMs: number
+  data: Uint8Array
+}
+
 export function muxVp8Webm(options: {
   width: number
   height: number
   durationMs: number
   frames: MuxedFrame[]
+}): Blob {
+  return muxWebm({
+    width: options.width,
+    height: options.height,
+    durationMs: options.durationMs,
+    videoCodec: 'V_VP8',
+    frames: options.frames,
+  })
+}
+
+export function muxWebm(options: {
+  width: number
+  height: number
+  durationMs: number
+  videoCodec?: string
+  audioCodec?: string
+  sampleRate?: number
+  channels?: number
+  frames: MuxedFrame[]
+  audio?: MuxedAudioPacket[]
 }): Blob {
   const ebml = element([0x1a, 0x45, 0xdf, 0xa3], concat([
     uintElement([0x42, 0x86], 1),
@@ -85,10 +110,22 @@ export function muxVp8Webm(options: {
     uintElement([0xd7], 1),
     uintElement([0x73, 0xc5], 1),
     uintElement([0x83], 1),
-    stringElement([0x86], 'V_VP8'),
+    stringElement([0x86], options.videoCodec ?? 'V_VP9'),
     video,
   ]))
-  const tracks = element([0x16, 0x54, 0xae, 0x6b], track)
+  const audioTrack = options.audio && options.audio.length > 0
+    ? element([0xae], concat([
+      uintElement([0xd7], 2),
+      uintElement([0x73, 0xc5], 2),
+      uintElement([0x83], 2),
+      stringElement([0x86], options.audioCodec ?? 'A_OPUS'),
+      element([0xe1], concat([
+        float64Element([0xb5], options.sampleRate ?? 48000),
+        uintElement([0x9f], options.channels ?? 2),
+      ])),
+    ]))
+    : null
+  const tracks = element([0x16, 0x54, 0xae, 0x6b], concat([track, ...(audioTrack ? [audioTrack] : [])]))
 
   const clusters: Uint8Array[] = []
   let clusterStart = 0
@@ -113,9 +150,24 @@ export function muxVp8Webm(options: {
     header[3] = frame.keyFrame ? 0x80 : 0x00
     clusterParts.push(element([0xa3], concat([header, frame.data])))
   }
+  for (const packet of options.audio ?? []) {
+    if (packet.timestampMs - clusterStart >= 30_000 && clusterParts.length > 1) {
+      flushCluster()
+      clusterStart = packet.timestampMs
+      clusterParts = [uintElement([0xe7], clusterStart)]
+    }
+    const relative = Math.max(0, Math.round(packet.timestampMs - clusterStart))
+    const header = new Uint8Array(4)
+    header[0] = 0x82
+    header[1] = (relative >> 8) & 0xff
+    header[2] = relative & 0xff
+    header[3] = 0x80
+    clusterParts.push(element([0xa3], concat([header, packet.data])))
+  }
   flushCluster()
 
-  const segmentPayload = concat([info, tracks, ...clusters])
+  const cues = buildCues(options.frames)
+  const segmentPayload = concat([info, tracks, ...clusters, cues])
   const segment = concat([
     new Uint8Array([0x18, 0x53, 0x80, 0x67]),
     vintSize(segmentPayload.length),
@@ -125,4 +177,19 @@ export function muxVp8Webm(options: {
   const copy = new Uint8Array(bytes.byteLength)
   copy.set(bytes)
   return new Blob([copy], { type: 'video/webm' })
+}
+
+function buildCues(frames: MuxedFrame[]): Uint8Array {
+  const points: Uint8Array[] = []
+  for (const frame of frames) {
+    if (!frame.keyFrame) continue
+    points.push(element([0xbb], concat([
+      uintElement([0xb3], Math.max(0, Math.round(frame.timestampMs))),
+      element([0xb7], concat([
+        uintElement([0xf7], 1),
+        uintElement([0xf1], 0),
+      ])),
+    ])))
+  }
+  return element([0x1c, 0x53, 0xbb, 0x6b], concat(points))
 }
