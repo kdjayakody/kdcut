@@ -664,6 +664,11 @@ input[type="range"]::-moz-range-thumb {
   width: 100%;
 }
 
+.recovery-history {
+  display: grid;
+  gap: 8px;
+}
+
 .recovery-details pre {
   white-space: pre-wrap;
   overflow: auto;

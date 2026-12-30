@@ -4,7 +4,7 @@ import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS } from '../types'
 import { Icon } from './Icon'
 
-export function Header({ phone }: { phone: boolean }) {
+export function Header({ phone, onShowHistory }: { phone: boolean; onShowHistory?: () => void }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
@@ -183,6 +183,11 @@ export function Header({ phone }: { phone: boolean }) {
             </option>
           ))}
         </select>
+        {onShowHistory ? (
+          <button type="button" className="btn btn-quiet" data-testid="version-history" onClick={onShowHistory}>
+            History
+          </button>
+        ) : null}
         <div className="export-menu-wrapper" ref={menuContainerRef}>
           <button
             ref={exportButtonRef}

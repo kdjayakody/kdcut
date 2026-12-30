@@ -3,6 +3,7 @@ import { createId } from '../lib/ids'
 import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
 import { generateSampleVideoBlob } from '../lib/demo'
+import { writeRecoverySnapshot } from '../lib/recovery'
 import { importMediaBlob, importMediaFile } from '../lib/media'
 import {
   clearProjectSnapshot,
@@ -194,6 +195,7 @@ interface EditorState {
   resetProjectKeepMedia: () => Promise<void>
   hydrate: () => Promise<void>
   persist: () => void
+  restoreSnapshot: (snapshot: ProjectSnapshot) => Promise<void>
   setPxPerSecond: (value: number, minimum?: number) => void
   setZoomMode: (mode: 'initial' | 'fit' | 'manual') => void
   setTimelineScrollLeft: (left: number) => void
@@ -1334,9 +1336,33 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   persist: () => {
-    const saved = saveProjectSnapshot(snapshotFromState(get()))
-    if (saved) saveProjectHistory(historyFromState(get()))
+    const snapshot = snapshotFromState(get())
+    const saved = saveProjectSnapshot(snapshot)
+    if (saved) {
+      saveProjectHistory(historyFromState(get()))
+      void writeRecoverySnapshot(snapshot)
+    }
     set({ saveFailed: !saved })
+  },
+
+  restoreSnapshot: async (snapshot) => {
+    const assets = await rehydrateAssets(snapshot.assets)
+    set({
+      projectName: snapshot.projectName,
+      width: snapshot.width,
+      height: snapshot.height,
+      assets,
+      clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
+      markers: snapshot.markers ?? [],
+      tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
+      pxPerSecond: snapshot.pxPerSecond ?? get().pxPerSecond,
+      zoomMode: snapshot.zoomMode ?? get().zoomMode,
+      selectedClipId: null,
+      selectedClipIds: [],
+      selectedMarkerId: null,
+      statusMessage: 'Restored recovery snapshot',
+    })
+    get().persist()
   },
 
   setPxPerSecond: (value, minimum = 20) => {
