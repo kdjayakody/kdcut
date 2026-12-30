@@ -605,7 +605,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                           event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'toggle' : 'replace',
                         )
                       }}
-                      className={`clip ${isSelected ? 'selected' : ''}`}
+                      className={`clip ${isSelected ? 'selected' : ''} ${clipWidthPx < 88 ? 'narrow' : ''}`}
                       data-testid={`clip-${clip.kind}`}
                       style={{
                         ['--clip-start' as string]: `${clip.start * pxPerSecond}px`,
