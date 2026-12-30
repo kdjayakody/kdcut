@@ -55,6 +55,7 @@ const VIDEO_TRACK_ID = 'track_video'
 const TEXT_TRACK_ID = 'track_text'
 const AUDIO_TRACK_ID = 'track_audio'
 const MAX_HISTORY = 50
+let activeClipEdit: { session: symbol; clipId: string } | null = null
 
 function cloneClips(clips: TimelineClip[]): TimelineClip[] {
   return clips.map((clip) => ({ ...clip }))
@@ -79,6 +80,7 @@ function restoreMarkers(state: EditorState, entry: MarkerEdit) {
 }
 
 function appendHistory(past: HistoryEntry[], snapshot: HistoryEntry): HistoryEntry[] {
+  activeClipEdit = null
   const next = [...past, snapshot]
   return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next
 }
@@ -152,7 +154,7 @@ interface EditorState {
   importFiles: (files: FileList | File[]) => Promise<void>
   addAssetToTimeline: (assetId: string) => void
   addTextOverlay: () => void
-  updateClip: (id: string, patch: Partial<TimelineClip>) => void
+  updateClip: (id: string, patch: Partial<TimelineClip>, session?: symbol) => void
   moveClip: (id: string, start: number) => void
   moveClips: (updates: Array<{ id: string; start: number }>) => void
   trimClip: (id: string, edge: 'start' | 'end', time: number) => void
@@ -571,7 +573,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     get().persist()
   },
 
-  updateClip: (id, patch) => {
+  updateClip: (id, patch, session) => {
     set((state) => {
       let fadeMessage: string | null = null
       const clips = state.clips.map((clip) => {
@@ -687,12 +689,17 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       if (clips.every((clip, index) => clip === state.clips[index])) {
         return fadeMessage ? { statusMessage: fadeMessage } : state
       }
-      return {
+      const grouped = Boolean(
+        session && activeClipEdit?.session === session && activeClipEdit.clipId === id,
+      )
+      const next = {
         ...applyClipEdit(state, clips),
-        past: appendHistory(state.past, cloneClips(state.clips)),
-        future: [],
+        past: grouped ? state.past : appendHistory(state.past, cloneClips(state.clips)),
+        future: grouped ? state.future : [],
         ...(fadeMessage ? { statusMessage: fadeMessage } : {}),
       }
+      activeClipEdit = session ? { session, clipId: id } : null
+      return next
     })
     get().persist()
   },
@@ -952,6 +959,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   undo: () => {
+    activeClipEdit = null
     const { past, clips, selectedClipId } = get()
     if (past.length === 0) return
     const previous = past[past.length - 1]
@@ -1000,6 +1008,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   redo: () => {
+    activeClipEdit = null
     const { future, clips, selectedClipId } = get()
     if (future.length === 0) return
     const [next, ...rest] = future

@@ -18,12 +18,19 @@ const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
 interface PercentFieldProps {
   label: string
   value: number
-  onChange: (value: number) => void
+  onChange: (value: number, session?: symbol) => void
 }
 
 function PercentField({ label, value, onChange }: PercentFieldProps) {
   const percent = `${Math.round(value * 100)}%`
   const fieldId = useId().replace(/:/g, '')
+  const session = useRef<symbol | undefined>(undefined)
+  const startSession = () => {
+    session.current ??= Symbol()
+  }
+  const endSession = () => {
+    session.current = undefined
+  }
   return (
     <label className="field" htmlFor={fieldId}>
       <span className="field-row">
@@ -39,7 +46,12 @@ function PercentField({ label, value, onChange }: PercentFieldProps) {
         value={value}
         aria-label={label}
         aria-valuetext={percent}
-        onChange={(event) => onChange(Number(event.target.value))}
+        onPointerDown={startSession}
+        onPointerUp={endSession}
+        onPointerCancel={endSession}
+        onFocus={startSession}
+        onBlur={endSession}
+        onChange={(event) => onChange(Number(event.target.value), session.current)}
       />
     </label>
   )
@@ -67,6 +79,16 @@ function ProjectSummary() {
 
 export function Inspector({ onClose }: { onClose?: () => void } = {}) {
   const labelSession = useRef<symbol | undefined>(undefined)
+  const clipSession = useRef<symbol | undefined>(undefined)
+  const startClipSession = () => {
+    clipSession.current ??= Symbol()
+  }
+  const endClipSession = () => {
+    clipSession.current = undefined
+  }
+  const editClip = (id: string, patch: Parameters<typeof updateClip>[1]) => {
+    updateClip(id, patch, clipSession.current)
+  }
   const clip = useProjectStore(selectInspectorClip)
   const markers = useProjectStore((state) => state.markers)
   const selectedMarkerId = useProjectStore((state) => state.selectedMarkerId)
@@ -168,10 +190,12 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                     data-testid="text-content"
                     rows={3}
                     value={clip.text ?? ''}
+                    onFocus={startClipSession}
+                    onBlur={endClipSession}
                     onChange={(event) => {
                       const value = event.target.value
                       const firstLine = value.trim().split('\n')[0]
-                      updateClip(clip.id, {
+                      editClip(clip.id, {
                         text: value,
                         name: firstLine || 'Text overlay',
                       })
@@ -188,7 +212,9 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                       min={12}
                       max={160}
                       value={clip.fontSize ?? 48}
-                      onChange={(event) => updateClip(clip.id, { fontSize: Number(event.target.value) })}
+                      onFocus={startClipSession}
+                      onBlur={endClipSession}
+                      onChange={(event) => editClip(clip.id, { fontSize: Number(event.target.value) })}
                     />
                   </label>
                   <label className="field" htmlFor="text-color">
@@ -198,12 +224,14 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                       id="text-color"
                       name="text-color"
                       value={clip.color ?? '#ffffff'}
-                      onChange={(event) => updateClip(clip.id, { color: event.target.value })}
+                      onFocus={startClipSession}
+                      onBlur={endClipSession}
+                      onChange={(event) => editClip(clip.id, { color: event.target.value })}
                     />
                   </label>
                 </div>
-                <PercentField label="Position X" value={clip.x ?? 0.5} onChange={(x) => updateClip(clip.id, { x })} />
-                <PercentField label="Position Y" value={clip.y ?? 0.82} onChange={(y) => updateClip(clip.id, { y })} />
+                <PercentField label="Position X" value={clip.x ?? 0.5} onChange={(x, session) => updateClip(clip.id, { x }, session)} />
+                <PercentField label="Position Y" value={clip.y ?? 0.82} onChange={(y, session) => updateClip(clip.id, { y }, session)} />
               </section>
             ) : null}
             <section className="group">
@@ -218,7 +246,9 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                     min={0}
                     step={0.01}
                     value={Number(clip.start.toFixed(2))}
-                    onChange={(event) => updateClip(clip.id, { start: Number(event.target.value) })}
+                    onFocus={startClipSession}
+                    onBlur={endClipSession}
+                    onChange={(event) => editClip(clip.id, { start: Number(event.target.value) })}
                   />
                 </label>
                 {clip.kind === 'text' ? (
@@ -231,7 +261,9 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                       min={0.1}
                       step={0.01}
                       value={Number(clip.duration.toFixed(2))}
-                      onChange={(event) => updateClip(clip.id, { duration: Number(event.target.value) })}
+                      onFocus={startClipSession}
+                      onBlur={endClipSession}
+                      onChange={(event) => editClip(clip.id, { duration: Number(event.target.value) })}
                     />
                   </label>
                 ) : null}
@@ -246,7 +278,9 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                     min={0}
                     step={0.01}
                     value={Number(clip.trimIn.toFixed(2))}
-                    onChange={(event) => updateClip(clip.id, { trimIn: Number(event.target.value) })}
+                    onFocus={startClipSession}
+                    onBlur={endClipSession}
+                    onChange={(event) => editClip(clip.id, { trimIn: Number(event.target.value) })}
                   />
                 </label>
                 <label className="field" htmlFor="trim-out">
@@ -258,7 +292,9 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                     min={0}
                     step={0.01}
                     value={Number(clip.trimOut.toFixed(2))}
-                    onChange={(event) => updateClip(clip.id, { trimOut: Number(event.target.value) })}
+                    onFocus={startClipSession}
+                    onBlur={endClipSession}
+                    onChange={(event) => editClip(clip.id, { trimOut: Number(event.target.value) })}
                   />
                 </label>
               </div>
@@ -266,13 +302,13 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
             {clip.kind !== 'text' && clip.kind !== 'image' ? (
               <section className="group">
                 <h3>Sound</h3>
-                <PercentField label="Volume" value={clip.volume} onChange={(volume) => updateClip(clip.id, { volume })} />
+                <PercentField label="Volume" value={clip.volume} onChange={(volume, session) => updateClip(clip.id, { volume }, session)} />
               </section>
             ) : null}
             {clip.kind !== 'audio' ? (
               <section className="group">
                 <h3>Appearance</h3>
-                <PercentField label="Opacity" value={clip.opacity} onChange={(opacity) => updateClip(clip.id, { opacity })} />
+                <PercentField label="Opacity" value={clip.opacity} onChange={(opacity, session) => updateClip(clip.id, { opacity }, session)} />
                 <div className="field-pair">
                   <label className="field" htmlFor="fade-in">
                     Fade in (seconds)
@@ -285,9 +321,11 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                       step={0.05}
                       data-testid="fade-in-input"
                       value={Number((clip.fadeIn ?? 0).toFixed(2))}
+                      onFocus={startClipSession}
+                      onBlur={endClipSession}
                       onChange={(event) => {
                         const raw = event.target.value
-                        updateClip(clip.id, { fadeIn: raw === '' ? 0 : Number(raw) })
+                        editClip(clip.id, { fadeIn: raw === '' ? 0 : Number(raw) })
                       }}
                     />
                   </label>
@@ -302,9 +340,11 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                       step={0.05}
                       data-testid="fade-out-input"
                       value={Number((clip.fadeOut ?? 0).toFixed(2))}
+                      onFocus={startClipSession}
+                      onBlur={endClipSession}
                       onChange={(event) => {
                         const raw = event.target.value
-                        updateClip(clip.id, { fadeOut: raw === '' ? 0 : Number(raw) })
+                        editClip(clip.id, { fadeOut: raw === '' ? 0 : Number(raw) })
                       }}
                     />
                   </label>
