@@ -1,11 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { startServiceWorker } from './lib/pwaUpdate'
+import { startThemeSync } from './lib/theme'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useProjectStore } from './store/projectStore'
 
+startThemeSync()
 startServiceWorker()
 
 window.addEventListener('unhandledrejection', (event) => {

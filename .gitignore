@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 dev-dist
+test-results
+playwright-report
+blob-report
 /target
 /src/engine/pkg
 crates/kdcut-core/pkg

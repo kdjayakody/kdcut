@@ -58,6 +58,18 @@ npm run preview
 
 Vite uses `base: "/"` for local development and `base: "/kdcut/"` in GitHub Actions so the production build deploys cleanly to GitHub Pages.
 
+## Offline policy
+
+The production build ships a Content Security Policy that keeps scripts, workers, media and network requests on the app origin (`blob:` and `data:` are allowed for local files). CI fails if a built file points at a third-party host, or if a scripted edit session makes a request outside the app.
+
+```bash
+npm run build
+npm run check:offline
+npm run test:e2e
+```
+
+Golden-frame references and the steps for updating them are in [docs/golden-frames.md](./docs/golden-frames.md). Bundle size budgets live in `budgets.json`.
+
 ## Contribute
 
 KDCut is built for outside contributors. Start with the [good first issue](https://github.com/kdjayakody/kdcut/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) list, then read [CONTRIBUTING.md](./CONTRIBUTING.md) and [ROADMAP.md](./ROADMAP.md).

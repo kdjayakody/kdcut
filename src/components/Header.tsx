@@ -9,11 +9,13 @@ import { pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
 import { ExportDialog } from './ExportDialog'
+import { applyThemeChoice, loadThemeChoice, saveThemeChoice, THEME_CHOICES, type ThemeChoice } from '../lib/theme'
 import { Icon } from './Icon'
 
 export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boolean; onShowHistory?: () => void; onShowUndoHistory?: () => void }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => loadThemeChoice())
   const [animationEstimates, setAnimationEstimates] = useState<{ gif: number | null; webp: number | null }>({ gif: null, webp: null })
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
@@ -362,6 +364,26 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
               {phone ? preset.shortLabel : preset.label}
             </option>
           ))}
+        </select>
+        <select
+          id="theme-choice"
+          name="theme-choice"
+          className="preset-select"
+          data-testid="theme-choice"
+          aria-label="Colour theme"
+          value={themeChoice}
+          onChange={(event) => {
+            const next = event.target.value as ThemeChoice
+            if (!THEME_CHOICES.includes(next)) return
+            setThemeChoice(next)
+            saveThemeChoice(next)
+            applyThemeChoice(next)
+          }}
+        >
+          <option value="system">Auto</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="contrast">Contrast</option>
         </select>
         <select
           id="project-fps"
