@@ -1,6 +1,8 @@
 import { clipIsAudible, connectChannelMode, createLimiter, type ChannelMode } from '../lib/audioMix'
 import { drawDemoFrame } from '../lib/demo'
 import { effectiveOpacity } from '../lib/fade'
+import { loadMediaBlob } from '../lib/idb'
+import { reverseAudioBuffer, reverseCacheKey, reversedBufferOffset } from '../lib/reverseAudio'
 import { clipCrop, clipFit, clipRotation, clipScale, fittedRect, sourceTimeForClip } from '../lib/transform'
 import type { MediaAsset, TimelineClip, Track } from '../types'
 
@@ -9,6 +11,12 @@ interface ClipAudioGraph {
   gain: GainNode
   mode: ChannelMode
   mapped: AudioNode
+}
+
+interface ReverseVoice {
+  source: AudioBufferSourceNode
+  startedAt: number
+  offset: number
 }
 
 function drawTransformed(
@@ -55,6 +63,10 @@ export class MediaRuntime {
   private master: GainNode | null = null
   private limiter: DynamicsCompressorNode | null = null
   private streamDest: MediaStreamAudioDestinationNode | null = null
+  private decoded = new Map<string, AudioBuffer>()
+  private reversed = new Map<string, AudioBuffer>()
+  private decodeJobs = new Map<string, Promise<AudioBuffer | null>>()
+  private reverseVoices = new Map<string, ReverseVoice>()
 
   private ensureClipMedia(clip: TimelineClip, asset: MediaAsset): void {
     if (asset.kind === 'video') {
@@ -107,7 +119,11 @@ export class MediaRuntime {
       if (!clipIds.has(id)) {
         disposeMediaElement(audio)
         this.audios.delete(id)
+        this.stopReverseVoice(id)
       }
+    }
+    for (const id of [...this.reverseVoices.keys()]) {
+      if (!clipIds.has(id)) this.stopReverseVoice(id)
     }
 
     const assetIds = new Set(assets.map((asset) => asset.id))
@@ -159,6 +175,99 @@ export class MediaRuntime {
       return graph
     } catch {
       return existing ?? null
+    }
+  }
+
+  private stopReverseVoice(clipId: string): void {
+    const voice = this.reverseVoices.get(clipId)
+    if (!voice) return
+    try { voice.source.stop() } catch { /* already stopped */ }
+    try { voice.source.disconnect() } catch { /* already disconnected */ }
+    this.reverseVoices.delete(clipId)
+  }
+
+  private stopAllReverseVoices(): void {
+    for (const id of [...this.reverseVoices.keys()]) this.stopReverseVoice(id)
+  }
+
+  private async decodeAsset(asset: MediaAsset): Promise<AudioBuffer | null> {
+    const cached = this.decoded.get(asset.id)
+    if (cached) return cached
+    const pending = this.decodeJobs.get(asset.id)
+    if (pending) return pending
+    const job = (async () => {
+      const ctx = this.ensureAudio()
+      if (!ctx) return null
+      try {
+        const stored = await loadMediaBlob(asset.id)
+        const blob = stored?.blob ?? await fetch(asset.objectUrl).then((response) => response.blob())
+        if (!blob) return null
+        const copy = await blob.arrayBuffer()
+        const buffer = await ctx.decodeAudioData(copy.slice(0))
+        this.decoded.set(asset.id, buffer)
+        return buffer
+      } catch {
+        return null
+      } finally {
+        this.decodeJobs.delete(asset.id)
+      }
+    })()
+    this.decodeJobs.set(asset.id, job)
+    return job
+  }
+
+  private reversedBuffer(assetId: string, buffer: AudioBuffer): AudioBuffer | null {
+    const ctx = this.audioCtx
+    if (!ctx) return null
+    const key = reverseCacheKey(assetId, buffer.sampleRate)
+    const cached = this.reversed.get(key)
+    if (cached) return cached
+    const reversed = reverseAudioBuffer(ctx, buffer)
+    this.reversed.set(key, reversed)
+    return reversed
+  }
+
+  private syncReverseVoice(
+    clip: TimelineClip,
+    asset: MediaAsset,
+    sourceTime: number,
+    playing: boolean,
+    graph: ClipAudioGraph | null,
+  ): void {
+    if (!playing || !graph || !this.audioCtx) {
+      this.stopReverseVoice(clip.id)
+      return
+    }
+    const buffer = this.decoded.get(asset.id)
+    if (!buffer) {
+      void this.decodeAsset(asset)
+      this.stopReverseVoice(clip.id)
+      return
+    }
+    const reversed = this.reversedBuffer(asset.id, buffer)
+    if (!reversed) {
+      this.stopReverseVoice(clip.id)
+      return
+    }
+    const offset = reversedBufferOffset(reversed.duration, sourceTime)
+    const existing = this.reverseVoices.get(clip.id)
+    if (existing) {
+      const elapsed = this.audioCtx.currentTime - existing.startedAt
+      if (Math.abs(existing.offset + elapsed - offset) < 0.08) return
+      this.stopReverseVoice(clip.id)
+    }
+    try {
+      const source = this.audioCtx.createBufferSource()
+      source.buffer = reversed
+      source.connect(graph.gain)
+      source.start(0, Math.min(offset, Math.max(0, reversed.duration - 0.001)))
+      this.reverseVoices.set(clip.id, {
+        source,
+        startedAt: this.audioCtx.currentTime,
+        offset,
+      })
+    } catch {
+      this.stopReverseVoice(clip.id)
     }
   }
 
@@ -226,6 +335,13 @@ export class MediaRuntime {
             void video.play().catch(() => undefined)
           }
           if (!shouldPlay && !video.paused) video.pause()
+          if (reverse) {
+            this.syncReverseVoice(clip, asset, localTime, playing && playbackRate > 0, graph)
+          } else {
+            this.stopReverseVoice(clip.id)
+          }
+        } else {
+          this.stopReverseVoice(clip.id)
         }
       }
 
@@ -256,6 +372,13 @@ export class MediaRuntime {
             void audio.play().catch(() => undefined)
           }
           if (!shouldPlay && !audio.paused) audio.pause()
+          if (reverse) {
+            this.syncReverseVoice(clip, asset, localTime, playing && playbackRate > 0, graph)
+          } else {
+            this.stopReverseVoice(clip.id)
+          }
+        } else {
+          this.stopReverseVoice(clip.id)
         }
       }
     }
@@ -265,6 +388,9 @@ export class MediaRuntime {
     }
     for (const [id, audio] of this.audios) {
       if (!activeMedia.has(`a:${id}`) && !audio.paused) audio.pause()
+    }
+    for (const id of [...this.reverseVoices.keys()]) {
+      if (!activeMedia.has(`v:${id}`) && !activeMedia.has(`a:${id}`)) this.stopReverseVoice(id)
     }
   }
 
@@ -423,6 +549,10 @@ export class MediaRuntime {
           pending.push(waitForEvent(image, ['load', 'error']))
         }
       }
+
+      if (clip.reversed && (clip.kind === 'video' || clip.kind === 'audio') && asset.kind !== 'image') {
+        pending.push(this.decodeAsset(asset).then(() => undefined))
+      }
     }
 
     if (pending.length > 0) {
@@ -470,6 +600,10 @@ export class MediaRuntime {
     this.images.clear()
     this.lastFrames.clear()
     this.graphs.clear()
+    this.stopAllReverseVoices()
+    this.decoded.clear()
+    this.reversed.clear()
+    this.decodeJobs.clear()
     this.streamDest = null
     this.master = null
     this.limiter = null
