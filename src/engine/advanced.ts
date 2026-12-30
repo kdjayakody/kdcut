@@ -4,6 +4,8 @@ import { minClipDuration, normalizeClipTimes, normalizeFrameRate, snapToFrame } 
 import { clamp } from '../lib/time'
 import { clipCrop, clipFit, clipRotation, clipScale } from '../lib/transform'
 import { clipSpeed } from '../lib/clipSpeed'
+import { splitTrimPoints } from '../lib/speedRamp'
+import { pruneUnusedSequences, sequenceDuration, wouldNestInsideSelf } from '../lib/compound'
 import { MIN_CLIP_DURATION, type TimelineClip, type Track } from '../types'
 import type { EngineCommand, EngineResult, TimelineState } from './protocol'
 import { ENGINE_PROTOCOL_VERSION } from './protocol'
@@ -33,6 +35,7 @@ export function cloneTimeline(state: TimelineState): TimelineState {
     ...(state.frameRate !== undefined ? { frameRate: state.frameRate } : {}),
     ...(state.inPoint !== undefined ? { inPoint: state.inPoint } : {}),
     ...(state.outPoint !== undefined ? { outPoint: state.outPoint } : {}),
+    ...(state.sequences && state.sequences.length > 0 ? { sequences: state.sequences.map((sequence) => ({ ...sequence, clips: sequence.clips.map(cloneClip), tracks: sequence.tracks.map((track) => ({ ...track })) })) } : {}),
   }
 }
 
@@ -48,6 +51,7 @@ export function inverseTimeline(state: TimelineState): EngineCommand {
     ...(state.frameRate !== undefined ? { frameRate: state.frameRate } : {}),
     ...(state.inPoint !== undefined ? { inPoint: state.inPoint } : {}),
     ...(state.outPoint !== undefined ? { outPoint: state.outPoint } : {}),
+    ...(state.sequences && state.sequences.length > 0 ? { sequences: state.sequences.map((sequence) => ({ ...sequence })) } : {}),
   }
 }
 
@@ -68,7 +72,7 @@ function clipLocked(state: TimelineState, clip: TimelineClip): boolean {
 }
 
 function sourceDuration(clip: TimelineClip, source: number | null): number {
-  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated') {
+  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated' || clip.kind === 'compound') {
     return Number.POSITIVE_INFINITY
   }
   return source ?? clip.trimOut
@@ -115,14 +119,14 @@ function splitClipAt(
   const left: TimelineClip = {
     ...cloneClip(clip),
     duration: offset,
-    trimOut: clip.trimIn + offset * clipSpeed(clip),
+    trimOut: splitTrimPoints(clip, offset).leftTrimOut,
   }
   const right: TimelineClip = {
     ...cloneClip(clip),
     id: newId,
     start: time,
     duration: clip.duration - offset,
-    trimIn: clip.trimIn + offset * clipSpeed(clip),
+    trimIn: splitTrimPoints(clip, offset).rightTrimIn,
   }
   if (hasFades) {
     const leftFades = clampFades(clip.fadeIn, 0, offset)
@@ -593,6 +597,109 @@ export function applyAdvancedCommand(state: TimelineState, command: EngineComman
       next.markers = next.markers.map((marker) => ({ ...marker, time: snapToFrame(marker.time, fps) }))
       next.playhead = snapToFrame(next.playhead, fps)
       return succeed(next, inverse)
+    }
+    case 'NumericTrim': {
+      const fps = next.frameRate ?? 30
+      const delta = command.frames / Math.max(1, fps)
+      const clip = next.clips.find((item) => item.id === command.clipId)
+      if (!clip) return fail('Clip not found')
+      if (clipLocked(next, clip)) return fail('Track is locked')
+      if (command.tool === 'slip') {
+        const slipped = applyAdvancedCommand(next, {
+          v: 1, type: 'SlipClip', clipId: clip.id, delta, sourceDuration: command.sourceDuration,
+        })
+        if (!slipped) return fail('Slip failed')
+        if (!slipped.ok) return slipped
+        const after = slipped.timeline.clips.find((item) => item.id === clip.id)
+        const applied = after ? after.trimIn - clip.trimIn : 0
+        const message = Math.abs(applied - delta) > 1e-6
+          ? 'Trim stopped at the start or end of the source media'
+          : null
+        return succeed(slipped.timeline, inverse, message)
+      }
+      if (command.tool === 'slide') {
+        const slid = applyAdvancedCommand(next, {
+          v: 1, type: 'SlideClip', clipId: clip.id, start: clip.start + delta, sourceDurations: command.sourceDurations ?? {},
+        })
+        if (!slid) return fail('Slide failed')
+        if (!slid.ok) return fail(slid.error)
+        return succeed(slid.timeline, inverse)
+      }
+      if (command.tool === 'roll') {
+        const right = next.clips
+          .filter((item) => item.trackId === clip.trackId && item.start >= clip.start + clip.duration - 1e-4 && item.id !== clip.id)
+          .sort((a, b) => a.start - b.start)[0]
+        if (!right) return fail('Roll needs an adjacent clip')
+        const rolled = applyAdvancedCommand(next, {
+          v: 1,
+          type: 'RollTrim',
+          leftClipId: clip.id,
+          rightClipId: right.id,
+          time: clip.start + clip.duration + delta,
+          sourceDurations: command.sourceDurations ?? {},
+        })
+        if (!rolled) return fail('Roll failed')
+        if (!rolled.ok) return fail(rolled.error)
+        return succeed(rolled.timeline, inverse)
+      }
+      const trimmed = applyAdvancedCommand(next, {
+        v: 1,
+        type: 'RippleTrim',
+        clipId: clip.id,
+        edge: 'end',
+        time: clip.start + clip.duration + delta,
+        sourceDuration: command.sourceDuration,
+      })
+      if (!trimmed) return fail('Ripple trim failed')
+      if (!trimmed.ok) return fail(trimmed.error)
+      return succeed(trimmed.timeline, inverse)
+    }
+    case 'SplitClipAtTimes': {
+      const origin = next.clips.find((item) => item.id === command.clipId)
+      if (origin && clipLocked(next, origin)) return fail('Track is locked')
+      if (!origin) return fail('Clip not found')
+      const times = [...command.times].sort((a, b) => b - a)
+      for (let i = 0; i < times.length; i += 1) {
+        const time = times[i]
+        const target = next.clips.find((item) => item.trackId === origin.trackId && time > item.start + 1e-6 && time < item.start + item.duration - 1e-6)
+        if (!target) continue
+        const newId = command.newClipIds[times.length - 1 - i] ?? `${command.clipId}_s${i}`
+        const parts = splitClipAt(target, time, newId, minDur)
+        if (!parts) continue
+        next.clips = next.clips.flatMap((item) => (item.id === target.id ? parts : [item]))
+      }
+      return succeed(next, inverse, 'Split clip at detected cuts')
+    }
+    case 'CreateCompoundClip': {
+      if (lockedClipIds(next, command.ids)) return fail('Track is locked')
+      const selected = next.clips.filter((clip) => command.ids.includes(clip.id))
+      if (selected.length < 2) return fail('Select at least two clips to make a compound clip')
+      const host = null
+      if (wouldNestInsideSelf(next.sequences ?? [], host, command.sequence.id)) {
+        return fail('A sequence cannot contain itself')
+      }
+      next.clips = next.clips.filter((clip) => !command.ids.includes(clip.id))
+      next.clips.push({ ...command.clip, duration: sequenceDuration(command.sequence), kind: 'compound' })
+      next.sequences = [...(next.sequences ?? []).filter((item) => item.id !== command.sequence.id), command.sequence]
+      return succeed(next, inverse, 'Created compound clip')
+    }
+    case 'DecomposeCompoundClip': {
+      const clip = next.clips.find((item) => item.id === command.clipId)
+      if (!clip || clip.kind !== 'compound' || !clip.compoundId) return fail('Select a compound clip to decompose')
+      if (clipLocked(next, clip)) return fail('Track is locked')
+      const sequence = (next.sequences ?? []).find((item) => item.id === clip.compoundId)
+      if (!sequence) return fail('Compound clip contents are missing')
+      next.clips = next.clips.filter((item) => item.id !== clip.id)
+      for (const inner of sequence.clips) {
+        next.clips.push({
+          ...inner,
+          id: `${clip.id}_${inner.id}`,
+          start: clip.start + inner.start - clip.trimIn,
+          trackId: clip.trackId,
+        })
+      }
+      next.sequences = pruneUnusedSequences(next.sequences ?? [], next.clips)
+      return succeed(next, inverse, 'Decomposed compound clip')
     }
     default:
       return null

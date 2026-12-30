@@ -12,6 +12,7 @@ export interface TimelineState {
   frameRate?: number
   inPoint?: number | null
   outPoint?: number | null
+  sequences?: import('../types').NestedSequence[]
 }
 
 export type EngineCommand =
@@ -41,6 +42,7 @@ export type EngineCommand =
       inPoint?: number | null
       outPoint?: number | null
       transitions?: import('../types').TimelineTransition[]
+      sequences?: import('../types').NestedSequence[]
     }
   | { v: 1; type: 'AddTrack'; track: Track }
   | { v: 1; type: 'RemoveTrack'; trackId: string }
@@ -71,6 +73,25 @@ export type EngineCommand =
   | { v: 1; type: 'AddTransition'; transition: import('../types').TimelineTransition }
   | { v: 1; type: 'UpdateTransition'; id: string; patch: Partial<import('../types').TimelineTransition> }
   | { v: 1; type: 'DeleteTransition'; id: string }
+  | { v: 1; type: 'SetClipSpeedCurve'; clipId: string; speedCurve: import('../lib/speedRamp').SpeedPoint[] | null }
+  | {
+      v: 1
+      type: 'NumericTrim'
+      clipId: string
+      tool: 'slip' | 'slide' | 'roll' | 'ripple'
+      frames: number
+      sourceDuration: number | null
+      sourceDurations?: Record<string, number | null>
+    }
+  | { v: 1; type: 'SplitClipAtTimes'; clipId: string; times: number[]; newClipIds: string[] }
+  | {
+      v: 1
+      type: 'CreateCompoundClip'
+      ids: string[]
+      sequence: import('../types').NestedSequence
+      clip: TimelineClip
+    }
+  | { v: 1; type: 'DecomposeCompoundClip'; clipId: string }
 
 export type EngineQuery =
   | { v: 1; type: 'TimelineSnapshot' }

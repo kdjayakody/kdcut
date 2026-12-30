@@ -54,6 +54,10 @@ Clip, track and marker objects use the same camelCase fields as the TypeScript t
 | `SetInOut` / `ClearInOut` | Timeline in and out points. |
 | `SetClipKeyframes` | Replace or clear clip keyframes for opacity, transform and volume. |
 | `AddTransition` / `UpdateTransition` / `DeleteTransition` | Crossfade, dip, wipe and slide between adjacent clips. |
+| `SetClipSpeedCurve` | Store a variable speed ramp and update clip duration. |
+| `NumericTrim` | Apply a slip, slide, roll or ripple trim of a typed frame count. |
+| `SplitClipAtTimes` | Split a clip at several times in one undoable step. |
+| `CreateCompoundClip` / `DecomposeCompoundClip` | Group clips into a nested sequence, or restore the inner clips. |
 
 A successful apply returns the next timeline, a human-readable `message` when the UI already shows one, and an `inverse` command. Applying the inverse restores the previous clips, markers and playhead, which is enough for engine-driven undo and redo.
 

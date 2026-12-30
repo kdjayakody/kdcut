@@ -61,13 +61,13 @@ pub fn split_clip(
     let (left_keys, right_keys) = crate::keyframes::split_keyframes(clip, offset);
     let mut left = clip.clone();
     left.duration = offset;
-    left.trim_out = clip.trim_in + offset * clip_speed(clip);
+    left.trim_out = crate::speed_ramp::split_trim_points(clip, offset).0;
     left.keyframes = left_keys;
     let mut right = clip.clone();
     right.id = new_clip_id.to_string();
     right.start = playhead;
     right.duration = right_duration;
-    right.trim_in = clip.trim_in + offset * clip_speed(clip);
+    right.trim_in = crate::speed_ramp::split_trim_points(clip, offset).1;
     right.keyframes = right_keys;
     if has_fades {
         let (fade_in, fade_in_range, fade_out, fade_out_range) = slice_fades(clip, 0.0, offset);
@@ -120,7 +120,11 @@ pub fn trim_clip(
         let delta = next_start - clip.start;
         let next_duration = clip.duration - delta;
         clip.start = next_start;
-        clip.trim_in += delta * clip_speed(clip);
+        if crate::speed_ramp::has_speed_ramp(clip) {
+            clip.trim_in += crate::speed_ramp::source_offset_at_timeline(clip, delta);
+        } else {
+            clip.trim_in += delta * clip_speed(clip);
+        }
         clip.duration = next_duration;
         clip.keyframes = crate::keyframes::trim_keyframes(clip, "start", delta, next_duration);
         if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
@@ -132,11 +136,23 @@ pub fn trim_clip(
         let next_end = clamp(
             time,
             clip.start + MIN_CLIP_DURATION,
-            clip.start + (source_duration - clip.trim_in) / clip_speed(clip),
+            clip.start
+                + if crate::speed_ramp::has_speed_ramp(clip) {
+                    crate::speed_ramp::timeline_duration_for_clip(&TimelineClip {
+                        trim_out: source_duration,
+                        ..clip.clone()
+                    })
+                } else {
+                    (source_duration - clip.trim_in) / clip_speed(clip)
+                },
         );
         let duration = next_end - clip.start;
         clip.duration = duration;
-        clip.trim_out = clip.trim_in + duration * clip_speed(clip);
+        clip.trim_out = if crate::speed_ramp::has_speed_ramp(clip) {
+            clip.trim_in + crate::speed_ramp::source_offset_at_timeline(clip, duration)
+        } else {
+            clip.trim_in + duration * clip_speed(clip)
+        };
         clip.keyframes = crate::keyframes::trim_keyframes(clip, "end", 0.0, duration);
         if supports_visual_fade(clip.kind) && (clip.fade_in.is_some() || clip.fade_out.is_some()) {
             let (fade_in, fade_out) = clamp_fades(clip.fade_in, clip.fade_out, duration);
@@ -444,7 +460,11 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
         let max_trim_in = (limit - MIN_CLIP_DURATION).max(0.0);
         clip.trim_in = clamp(raw_in, 0.0, max_trim_in);
         clip.trim_out = clamp(raw_out, clip.trim_in + MIN_CLIP_DURATION, source_duration);
-        clip.duration = (clip.trim_out - clip.trim_in) / clip_speed(clip);
+        clip.duration = if crate::speed_ramp::has_speed_ramp(clip) {
+            crate::speed_ramp::timeline_duration_for_clip(clip)
+        } else {
+            (clip.trim_out - clip.trim_in) / clip_speed(clip)
+        };
     }
 
     let touches_fade = patch.fade_in.is_some()

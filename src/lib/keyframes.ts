@@ -3,13 +3,28 @@ import type { TimelineClip } from '../types'
 
 export const KEYFRAME_PROPS = ['opacity', 'x', 'y', 'scale', 'rotation', 'volume'] as const
 export type KeyframeProp = (typeof KEYFRAME_PROPS)[number]
-export const KEYFRAME_EASINGS = ['linear', 'easeIn', 'easeOut', 'hold'] as const
+export const KEYFRAME_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold', 'bezier'] as const
 export type KeyframeEasing = (typeof KEYFRAME_EASINGS)[number]
+
+export interface KeyframeBezier {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
 
 export interface Keyframe {
   time: number
   value: number
   easing: KeyframeEasing
+  bezier?: KeyframeBezier
+}
+
+export const EASING_PRESETS: Record<Exclude<KeyframeEasing, 'bezier' | 'hold'>, KeyframeBezier | null> = {
+  linear: { x1: 0, y1: 0, x2: 1, y2: 1 },
+  easeIn: { x1: 0.42, y1: 0, x2: 1, y2: 1 },
+  easeOut: { x1: 0, y1: 0, x2: 0.58, y2: 1 },
+  easeInOut: { x1: 0.42, y1: 0, x2: 0.58, y2: 1 },
 }
 
 export type ClipKeyframes = Partial<Record<KeyframeProp, Keyframe[]>>
@@ -50,10 +65,12 @@ export function sanitizeKeyframes(value: unknown, duration: number): ClipKeyfram
       if (!item || typeof item !== 'object') continue
       const frame = item as Partial<Keyframe>
       if (!Number.isFinite(frame.time) || !Number.isFinite(frame.value)) continue
+      const bezier = sanitizeBezier(frame.bezier)
       frames.push({
         time: clamp(frame.time as number, 0, maxTime),
         value: clampKeyframeValue(prop, frame.value as number),
         easing: isKeyframeEasing(frame.easing) ? frame.easing : 'linear',
+        ...(bezier ? { bezier } : {}),
       })
     }
     frames.sort((a, b) => a.time - b.time)
@@ -68,11 +85,41 @@ export function sanitizeKeyframes(value: unknown, duration: number): ClipKeyfram
   return Object.keys(next).length > 0 ? next : undefined
 }
 
-function ease(t: number, easing: KeyframeEasing): number {
+function sanitizeBezier(value: unknown): KeyframeBezier | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const bezier = value as Partial<KeyframeBezier>
+  if (![bezier.x1, bezier.y1, bezier.x2, bezier.y2].every((item) => Number.isFinite(item))) return undefined
+  return {
+    x1: clamp(bezier.x1 as number, 0, 1),
+    y1: bezier.y1 as number,
+    x2: clamp(bezier.x2 as number, 0, 1),
+    y2: bezier.y2 as number,
+  }
+}
+
+function cubic(t: number, a: number, b: number): number {
+  const u = 1 - t
+  return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+}
+
+function bezierY(x: number, bezier: KeyframeBezier): number {
+  let t = x
+  for (let i = 0; i < 8; i += 1) {
+    const current = cubic(t, bezier.x1, bezier.x2)
+    const dx = 3 * (1 - t) * (1 - t) * bezier.x1 + 6 * (1 - t) * t * (bezier.x2 - bezier.x1) + 3 * t * t * (1 - bezier.x2)
+    if (Math.abs(dx) < 1e-6) break
+    t = clamp(t - (current - x) / dx, 0, 1)
+  }
+  return cubic(t, bezier.y1, bezier.y2)
+}
+
+function ease(t: number, easing: KeyframeEasing, bezier?: KeyframeBezier): number {
   const x = clamp(t, 0, 1)
   if (easing === 'hold') return 0
   if (easing === 'easeIn') return x * x
   if (easing === 'easeOut') return 1 - (1 - x) * (1 - x)
+  if (easing === 'easeInOut') return x < 0.5 ? 2 * x * x : 1 - ((-2 * x + 2) ** 2) / 2
+  if (easing === 'bezier' && bezier) return bezierY(x, bezier)
   return x
 }
 
@@ -87,7 +134,7 @@ export function evaluateKeyframes(frames: Keyframe[] | undefined, localTime: num
     if (localTime < a.time || localTime > b.time) continue
     const span = b.time - a.time
     if (span <= 1e-9) return b.value
-    const t = ease((localTime - a.time) / span, a.easing)
+    const t = ease((localTime - a.time) / span, a.easing, a.bezier)
     return a.value + (b.value - a.value) * t
   }
   return fallback

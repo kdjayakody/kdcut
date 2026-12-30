@@ -5,6 +5,7 @@ import { formatTimecode } from './time'
 import { exportTimelineWebCodecs } from './webcodecsExport'
 import { runExportInWorker } from './exportWorkerClient'
 import { finalizeRecordedWebm } from './webmFinalize'
+import { flattenTimeline } from './compound'
 import type { MediaAsset, TimelineClip } from '../types'
 
 export type FrameFormat = 'png' | 'jpeg'
@@ -33,6 +34,7 @@ export interface ExportOptions {
   muted: boolean
   tracks?: import('../types').Track[]
   transitions?: import('../types').TimelineTransition[]
+  sequences?: import('../types').NestedSequence[]
   transparent?: boolean
   frameRate?: number
   startTime?: number
@@ -263,6 +265,10 @@ async function exportTimelineMediaRecorder(
 export async function exportTimeline(
   options: ExportOptions,
 ): Promise<{ blob: Blob; filename: string }> {
+  if (options.sequences?.length) {
+    const flat = flattenTimeline(options.clips, options.sequences, options.tracks ?? [], options.transitions ?? [])
+    options = { ...options, clips: flat.clips, tracks: flat.tracks, transitions: flat.transitions }
+  }
   const container = options.container ?? 'webm'
   // WebCodecs cannot encode alpha in current browsers and the WebM muxer writes no alpha side data,
   // so transparent WebM goes through MediaRecorder, which keeps the canvas alpha channel.

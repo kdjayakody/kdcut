@@ -133,6 +133,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         muted,
         tracks,
         transitions: useProjectStore.getState().transitions,
+        sequences: useProjectStore.getState().sequences,
         transparent: Boolean(settings?.transparent && (settings?.container ?? 'webm') === 'webm'),
         videoBitsPerSecond: settings ? QUALITY_BITRATES[settings.quality] : undefined,
         container: settings?.container ?? (mimeType.includes('mp4') ? 'mp4' : 'webm'),

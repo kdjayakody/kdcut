@@ -1,5 +1,6 @@
 import { stepPreviewRate } from './lib/playback'
 import { canDeleteFromButton } from './lib/shortcuts'
+import { actionForChord, chordFromEvent, loadKeymap } from './lib/keymap'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
 import { RecoveryDialog } from './components/RecoveryDialog'
@@ -116,6 +117,60 @@ export default function App() {
       const tag = target?.tagName ?? ''
       if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || target.isContentEditable)) {
         return
+      }
+      const mapped = actionForChord(loadKeymap(), chordFromEvent(event))
+      if (mapped) {
+        const store = useProjectStore.getState()
+        const run = (fn: () => void) => {
+          event.preventDefault()
+          fn()
+        }
+        if (mapped === 'undo') return run(() => undo())
+        if (mapped === 'redo') return run(() => redo())
+        if (mapped === 'copy') return run(() => copySelected())
+        if (mapped === 'paste') return run(() => pasteClipboard())
+        if (mapped === 'duplicate') return run(() => duplicateSelected())
+        if (mapped === 'copyAttrs') return run(() => store.copyAttributes())
+        if (mapped === 'pasteAttrs') return run(() => store.pasteAttributes())
+        if (mapped === 'blade') return run(() => store.setTool(store.tool === 'blade' ? 'select' : 'blade'))
+        if (mapped === 'selectTool') return run(() => store.setTool('select'))
+        if (mapped === 'markIn') return run(() => store.markIn())
+        if (mapped === 'markOut') return run(() => store.markOut())
+        if (mapped === 'playPause') {
+          if (tag === 'BUTTON') return
+          return run(() => togglePlay())
+        }
+        if (mapped === 'shuttleBack') return run(() => shuttleBackward())
+        if (mapped === 'pause') return run(() => pausePlayback())
+        if (mapped === 'shuttleForward') return run(() => shuttleForward())
+        if (mapped === 'rateDown') return run(() => setPreviewRate(stepPreviewRate(previewRate, -1)))
+        if (mapped === 'rateUp') return run(() => setPreviewRate(stepPreviewRate(previewRate, 1)))
+        if (mapped === 'stepBack') return run(() => stepFrame(-1))
+        if (mapped === 'stepForward') return run(() => stepFrame(1))
+        if (mapped === 'zoomIn') return run(() => timelineRef.current?.zoomAtPlayhead(1))
+        if (mapped === 'zoomOut') return run(() => timelineRef.current?.zoomAtPlayhead(-1))
+        if (mapped === 'search') {
+          return run(() => {
+            if (phone) setMobileSheet('media')
+            setTimeout(() => mediaSearchRef.current?.focus(), 0)
+          })
+        }
+        if (mapped === 'marker') return run(() => addMarker())
+        if (mapped === 'prevMarker') return run(() => jumpToPrevMarker())
+        if (mapped === 'nextMarker') return run(() => jumpToNextMarker())
+        if (mapped === 'nextCut') return run(() => jumpToEditPoint(1))
+        if (mapped === 'prevCut') return run(() => jumpToEditPoint(-1))
+        if (mapped === 'help') return run(() => setShowShortcuts((open) => !open))
+        if (mapped === 'trimMode') return run(() => store.setTrimMode(!store.trimMode))
+        if (mapped === 'trimNudgeLeft') return run(() => store.numericTrim(-1))
+        if (mapped === 'trimNudgeRight') return run(() => store.numericTrim(1))
+        if (mapped === 'delete') {
+          if (tag === 'BUTTON' && (!target || !canDeleteFromButton(target))) return
+          return run(() => {
+            if (selectedMarkerId) deleteMarker(selectedMarkerId)
+            else deleteSelected()
+          })
+        }
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()

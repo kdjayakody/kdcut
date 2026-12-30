@@ -33,11 +33,14 @@ import {
   PROJECT_HEIGHT,
   PROJECT_WIDTH,
   type MediaAsset,
+  type NestedSequence,
   type ProjectSnapshot,
   type TimelineClip,
   type TimelineMarker,
   type Track,
 } from '../types'
+import { flattenTimeline, pruneUnusedSequences, sequenceDuration } from '../lib/compound'
+import type { SpeedPoint } from '../lib/speedRamp'
 
 export const DEFAULT_MARKER_COLOR = '#ff6b4a'
 
@@ -86,6 +89,7 @@ type EditorEdit = {
   inPoint: number | null
   outPoint: number | null
   ripple: boolean
+  sequences?: NestedSequence[]
 }
 type HistoryEntry = SplitEdit | TimelineClip[] | { width: number; height: number } | MarkerEdit | TrackEdit | EditorEdit
 
@@ -146,6 +150,7 @@ function engineState(state: {
   frameRate?: number
   inPoint?: number | null
   outPoint?: number | null
+  sequences?: NestedSequence[]
 }): TimelineState {
   return {
     clips: state.clips,
@@ -156,6 +161,7 @@ function engineState(state: {
     frameRate: state.frameRate,
     inPoint: state.inPoint,
     outPoint: state.outPoint,
+    sequences: state.sequences,
   }
 }
 
@@ -172,6 +178,7 @@ function editorSnapshot(state: EditorState, label: string): EditorEdit {
     inPoint: state.inPoint,
     outPoint: state.outPoint,
     ripple: state.ripple,
+    sequences: state.sequences.map((sequence) => ({ ...sequence, clips: cloneClips(sequence.clips) })),
   }
 }
 
@@ -195,6 +202,12 @@ interface EditorState {
   inPoint: number | null
   outPoint: number | null
   ripple: boolean
+  sequences: NestedSequence[]
+  hoverTime: number | null
+  hoverPreviewEnabled: boolean
+  trimMode: boolean
+  activeSequenceId: string | null
+  sequenceStack: Array<{ id: string | null; clips: TimelineClip[]; tracks: Track[]; markers: TimelineMarker[]; transitions: TimelineTransition[]; playhead: number }>
   selectedTrackId: string | null
   tool: 'select' | 'blade' | 'slip' | 'slide' | 'roll'
   attributeClipboard: ClipAttributes | null
@@ -263,6 +276,19 @@ interface EditorState {
   updateTransition: (id: string, patch: Partial<TimelineTransition>) => void
   deleteTransition: (id: string) => void
   setClipKeyframes: (clipId: string, keyframes: TimelineClip['keyframes'] | null) => void
+  setClipSpeedCurve: (clipId: string, speedCurve: SpeedPoint[] | null) => void
+  numericTrim: (frames: number) => void
+  createCompoundClip: () => void
+  decomposeCompoundClip: (clipId?: string) => void
+  openCompoundClip: (clipId?: string) => void
+  closeCompoundClip: () => void
+  setHoverTime: (time: number | null) => void
+  setHoverPreviewEnabled: (enabled: boolean) => void
+  setTrimMode: (trimMode: boolean) => void
+  applySilenceRemoval: (clipId: string, ranges: Array<{ start: number; end: number }>) => void
+  applySceneSplits: (clipId: string, times: number[], asMarkers?: boolean) => void
+  addRecordedMedia: (asset: MediaAsset, addToTimeline?: boolean) => void
+  playbackClips: () => TimelineClip[]
   addRecordedVoiceover: (asset: MediaAsset, start: number) => void
   addTrack: (kind: Track['kind']) => void
   removeTrack: (id: string) => void
@@ -341,6 +367,7 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     pxPerSecond: state.pxPerSecond,
     zoomMode: state.zoomMode === 'fit' ? 'fit' : 'manual',
     timelineScrollLeft: state.timelineScrollLeft,
+    sequences: state.sequences,
   }
 }
 
@@ -358,6 +385,7 @@ function serializeHistoryEntry(entry: HistoryEntry): SavedHistoryEntry {
       inPoint: entry.inPoint,
       outPoint: entry.outPoint,
       ripple: entry.ripple,
+      sequences: entry.sequences,
     }
   }
   if ('markers' in entry) return { markers: entry.markers.map((marker) => ({ ...marker })) }
@@ -420,6 +448,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   inPoint: null,
   outPoint: null,
   ripple: false,
+  sequences: [],
+  hoverTime: null,
+  hoverPreviewEnabled: true,
+  trimMode: false,
+  activeSequenceId: null,
+  sequenceStack: [],
   selectedTrackId: VIDEO_TRACK_ID,
   tool: 'select',
   attributeClipboard: null,
@@ -1688,6 +1722,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         inPoint: previous.inPoint,
         outPoint: previous.outPoint,
         ripple: previous.ripple,
+        sequences: previous.sequences ?? get().sequences,
         past: nextPast, future: [current, ...get().future].slice(0, MAX_HISTORY),
         selectedClipId: previous.clips.some((clip) => clip.id === get().selectedClipId) ? get().selectedClipId : previous.clips[0]?.id ?? null,
         selectedClipIds: previous.clips.some((clip) => clip.id === get().selectedClipId) && get().selectedClipId ? [get().selectedClipId!] : previous.clips[0] ? [previous.clips[0].id] : [],
@@ -1766,6 +1801,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         inPoint: next.inPoint,
         outPoint: next.outPoint,
         ripple: next.ripple,
+        sequences: next.sequences ?? get().sequences,
         past: appendHistory(get().past, current), future: rest,
         selectedClipId: next.clips.some((clip) => clip.id === get().selectedClipId) ? get().selectedClipId : null,
         selectedClipIds: next.clips.some((clip) => clip.id === get().selectedClipId) && get().selectedClipId ? [get().selectedClipId!] : [],
@@ -1997,7 +2033,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       height: snapshot.height,
       assets,
       clips: snapshot.clips
-        .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text')
+        .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text' || clip.kind === 'compound')
         .map((clip) => normalizeClipTimes(clip, normalizeFrameRate(snapshot.frameRate))),
       markers: snapshot.markers ?? [],
       transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
@@ -2006,6 +2042,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       inPoint: snapshot.inPoint ?? null,
       outPoint: snapshot.outPoint ?? null,
       ripple: snapshot.ripple ?? false,
+      sequences: snapshot.sequences ?? [],
       past: history?.past ?? [],
       future: history?.future ?? [],
       pxPerSecond: snapshot.pxPerSecond
@@ -2033,6 +2070,253 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     get().persist()
   },
 
+  setClipSpeedCurve: (clipId, speedCurve) => {
+    const updated = applyEngineCommand(engineState(get()), { v: 1, type: 'SetClipSpeedCurve', clipId, speedCurve })
+    if (!updated.ok) {
+      set({ statusMessage: updated.error })
+      return
+    }
+    set((state) => ({
+      clips: updated.timeline.clips,
+      past: appendHistory(state.past, editorSnapshot(state, 'Edit speed ramp')),
+      future: [],
+    }))
+    get().persist()
+  },
+
+  numericTrim: (frames) => {
+    const state = get()
+    const clipId = state.selectedClipId
+    if (!clipId) return
+    const clip = state.clips.find((item) => item.id === clipId)
+    if (!clip) return
+    const tool = state.tool === 'slip' || state.tool === 'slide' || state.tool === 'roll' ? state.tool : (state.ripple ? 'ripple' : 'ripple')
+    const sourceDurations: Record<string, number | null> = {}
+    for (const item of state.clips) sourceDurations[item.id] = sourceDurationFor(item, state.assets)
+    const trimmed = applyEngineCommand(engineState(state), {
+      v: 1,
+      type: 'NumericTrim',
+      clipId,
+      tool,
+      frames,
+      sourceDuration: sourceDurationFor(clip, state.assets),
+      sourceDurations,
+    })
+    if (!trimmed.ok) {
+      set({ statusMessage: trimmed.error })
+      return
+    }
+    set((current) => ({
+      clips: trimmed.timeline.clips,
+      past: appendHistory(current.past, editorSnapshot(current, 'Numeric trim')),
+      future: [],
+      statusMessage: trimmed.message,
+    }))
+    get().persist()
+  },
+
+  createCompoundClip: () => {
+    const state = get()
+    const ids = state.selectedClipIds.length > 0 ? state.selectedClipIds : (state.selectedClipId ? [state.selectedClipId] : [])
+    const selected = state.clips.filter((clip) => ids.includes(clip.id))
+    if (selected.length < 2) {
+      set({ statusMessage: 'Select at least two clips to make a compound clip' })
+      return
+    }
+    const start = Math.min(...selected.map((clip) => clip.start))
+    const end = Math.max(...selected.map((clip) => clip.start + clip.duration))
+    const sequenceId = createId('seq')
+    const clipId = createId('clip')
+    const trackId = selected[0].trackId
+    const sequence: NestedSequence = {
+      id: sequenceId,
+      name: 'Compound clip',
+      clips: selected.map((clip) => ({ ...clip, start: clip.start - start })),
+      tracks: state.tracks,
+      markers: [],
+      transitions: state.transitions.filter((item) => ids.includes(item.leftClipId) && ids.includes(item.rightClipId)),
+    }
+    const clip: TimelineClip = {
+      id: clipId,
+      trackId,
+      kind: 'compound',
+      name: 'Compound clip',
+      start,
+      duration: Math.max(0.1, end - start),
+      trimIn: 0,
+      trimOut: Math.max(0.1, end - start),
+      volume: 1,
+      opacity: 1,
+      compoundId: sequenceId,
+    }
+    const created = applyEngineCommand(engineState(state), {
+      v: 1, type: 'CreateCompoundClip', ids, sequence, clip,
+    })
+    if (!created.ok) {
+      set({ statusMessage: created.error })
+      return
+    }
+    set((current) => ({
+      clips: created.timeline.clips,
+      sequences: created.timeline.sequences ?? current.sequences,
+      past: appendHistory(current.past, editorSnapshot(current, 'Create compound clip')),
+      future: [],
+      selectedClipId: clipId,
+      selectedClipIds: [clipId],
+      statusMessage: 'Created compound clip',
+    }))
+    get().persist()
+  },
+
+  decomposeCompoundClip: (clipId) => {
+    const id = clipId ?? get().selectedClipId
+    if (!id) return
+    const decomposed = applyEngineCommand(engineState(get()), { v: 1, type: 'DecomposeCompoundClip', clipId: id })
+    if (!decomposed.ok) {
+      set({ statusMessage: decomposed.error })
+      return
+    }
+    set((state) => ({
+      clips: decomposed.timeline.clips,
+      sequences: decomposed.timeline.sequences ?? pruneUnusedSequences(state.sequences, decomposed.timeline.clips),
+      past: appendHistory(state.past, editorSnapshot(state, 'Decompose compound clip')),
+      future: [],
+      statusMessage: 'Decomposed compound clip',
+    }))
+    get().persist()
+  },
+
+  openCompoundClip: (clipId) => {
+    const id = clipId ?? get().selectedClipId
+    const clip = get().clips.find((item) => item.id === id)
+    if (!clip?.compoundId) return
+    const sequence = get().sequences.find((item) => item.id === clip.compoundId)
+    if (!sequence) {
+      set({ statusMessage: 'Compound clip contents are missing' })
+      return
+    }
+    set((state) => ({
+      sequenceStack: [...state.sequenceStack, {
+        id: state.activeSequenceId,
+        clips: state.clips,
+        tracks: state.tracks,
+        markers: state.markers,
+        transitions: state.transitions,
+        playhead: state.playhead,
+      }],
+      activeSequenceId: sequence.id,
+      clips: sequence.clips.map((item) => ({ ...item })),
+      tracks: sequence.tracks.length > 0 ? sequence.tracks : state.tracks,
+      markers: sequence.markers ?? [],
+      transitions: sequence.transitions ?? [],
+      playhead: 0,
+      selectedClipId: null,
+      selectedClipIds: [],
+      statusMessage: `Editing ${sequence.name}`,
+    }))
+  },
+
+  closeCompoundClip: () => {
+    const state = get()
+    const previous = state.sequenceStack[state.sequenceStack.length - 1]
+    if (!previous) return
+    const sequences = state.sequences.map((sequence) => sequence.id === state.activeSequenceId
+      ? { ...sequence, clips: state.clips, tracks: state.tracks, markers: state.markers, transitions: state.transitions }
+      : sequence)
+    const duration = sequenceDuration({ id: 'tmp', name: '', clips: state.clips, tracks: state.tracks })
+    const clips = previous.clips.map((clip) => clip.compoundId === state.activeSequenceId
+      ? { ...clip, duration, trimOut: clip.trimIn + duration }
+      : clip)
+    set({
+      sequences,
+      clips,
+      tracks: previous.tracks,
+      markers: previous.markers,
+      transitions: previous.transitions,
+      playhead: previous.playhead,
+      activeSequenceId: previous.id,
+      sequenceStack: state.sequenceStack.slice(0, -1),
+      statusMessage: 'Returned to the parent timeline',
+    })
+    get().persist()
+  },
+
+  setHoverTime: (hoverTime) => set({ hoverTime }),
+  setHoverPreviewEnabled: (hoverPreviewEnabled) => set({ hoverPreviewEnabled }),
+  setTrimMode: (trimMode) => set({ trimMode }),
+
+  applySilenceRemoval: (clipId, ranges) => {
+    const state = get()
+    const clip = state.clips.find((item) => item.id === clipId)
+    if (!clip || ranges.length === 0) return
+    const times = ranges.flatMap((range) => [clip.start + range.start, clip.start + range.end])
+    const newClipIds = times.map((_, index) => createId(`sil${index}`))
+    const split = applyEngineCommand(engineState(state), { v: 1, type: 'SplitClipAtTimes', clipId, times, newClipIds })
+    if (!split.ok) {
+      set({ statusMessage: split.error })
+      return
+    }
+    const silentIds = split.timeline.clips
+      .filter((item) => item.trackId === clip.trackId && ranges.some((range) => {
+        const start = clip.start + range.start
+        const end = clip.start + range.end
+        return item.start >= start - 1e-3 && item.start + item.duration <= end + 1e-3
+      }))
+      .map((item) => item.id)
+    const deleted = applyEngineCommand({ ...engineState(state), clips: split.timeline.clips }, { v: 1, type: 'RippleDelete', ids: silentIds })
+    if (!deleted.ok) {
+      set({ statusMessage: deleted.error })
+      return
+    }
+    set((current) => ({
+      clips: deleted.timeline.clips,
+      past: appendHistory(current.past, editorSnapshot(current, 'Remove silence')),
+      future: [],
+      statusMessage: 'Removed silent sections',
+    }))
+    get().persist()
+  },
+
+  applySceneSplits: (clipId, times, asMarkers = false) => {
+    const state = get()
+    if (asMarkers) {
+      set((current) => ({
+        markers: [...current.markers, ...times.map((time) => ({ id: createId('marker'), time, label: 'Scene', color: '#5eead4' }))].sort((a, b) => a.time - b.time),
+        past: appendHistory(current.past, editorSnapshot(current, 'Add scene markers')),
+        future: [],
+      }))
+      get().persist()
+      return
+    }
+    const split = applyEngineCommand(engineState(state), {
+      v: 1,
+      type: 'SplitClipAtTimes',
+      clipId,
+      times,
+      newClipIds: times.map((_, index) => createId(`scene${index}`)),
+    })
+    if (!split.ok) {
+      set({ statusMessage: split.error })
+      return
+    }
+    set((current) => ({
+      clips: split.timeline.clips,
+      past: appendHistory(current.past, editorSnapshot(current, 'Split scenes')),
+      future: [],
+      statusMessage: 'Split clip at scene changes',
+    }))
+    get().persist()
+  },
+
+  addRecordedMedia: (asset, addToTimeline = true) => {
+    set((state) => ({ assets: [...state.assets, asset] }))
+    if (addToTimeline) get().addAssetToTimeline(asset.id)
+    else get().persist()
+    set({ statusMessage: 'Recording saved to the media bin' })
+  },
+
+  playbackClips: () => flattenTimeline(get().clips, get().sequences, get().tracks, get().transitions).clips,
+
   persist: () => {
     const snapshot = snapshotFromState(get())
     const saved = saveProjectSnapshot(snapshot)
@@ -2050,7 +2334,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       width: snapshot.width,
       height: snapshot.height,
       assets,
-      clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
+      clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text' || clip.kind === 'compound'),
       markers: snapshot.markers ?? [],
       transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
       tracks: snapshot.tracks.length > 0 ? snapshot.tracks : DEFAULT_TRACKS,
@@ -2058,6 +2342,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       inPoint: snapshot.inPoint ?? null,
       outPoint: snapshot.outPoint ?? null,
       ripple: snapshot.ripple ?? false,
+      sequences: snapshot.sequences ?? [],
       pxPerSecond: snapshot.pxPerSecond ?? get().pxPerSecond,
       zoomMode: snapshot.zoomMode ?? get().zoomMode,
       selectedClipId: null,

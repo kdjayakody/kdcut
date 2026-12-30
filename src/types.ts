@@ -3,7 +3,7 @@ import type { VoiceEffectSettings } from './lib/audioDsp'
 import type { TimelineTransition } from './lib/transitions'
 
 export type MediaKind = 'video' | 'audio' | 'image'
-export type ClipKind = 'video' | 'audio' | 'image' | 'text' | 'generated'
+export type ClipKind = 'video' | 'audio' | 'image' | 'text' | 'generated' | 'compound'
 export type TrackKind = 'video' | 'text' | 'audio'
 export type FitMode = 'fit' | 'fill'
 export type { ClipKeyframes, TimelineTransition, VoiceEffectSettings }
@@ -89,6 +89,10 @@ export interface TimelineClip {
   reversed?: boolean
   /** Playback speed multiplier. Timeline duration is the source span divided by this value. */
   speed?: number
+  /** Variable speed points in source time relative to trimIn. */
+  speedCurve?: import('./lib/speedRamp').SpeedPoint[]
+  /** Nested sequence referenced by a compound clip. */
+  compoundId?: string
   /** Keep audio pitch natural when speed is not 1. Defaults to true. */
   preservePitch?: boolean
   eq?: { low: number; mid: number; high: number }
@@ -138,6 +142,16 @@ export interface ProjectSnapshot {
   inPoint?: number | null
   outPoint?: number | null
   ripple?: boolean
+  sequences?: NestedSequence[]
+}
+
+export interface NestedSequence {
+  id: string
+  name: string
+  clips: TimelineClip[]
+  tracks: Track[]
+  markers?: TimelineMarker[]
+  transitions?: TimelineTransition[]
 }
 
 export interface AspectPreset {

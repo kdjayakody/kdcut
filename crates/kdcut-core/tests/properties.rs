@@ -43,6 +43,8 @@ fn video(id: &str, start: f64, duration: f64) -> TimelineClip {
         fit: None,
         reversed: None,
         speed: None,
+        speed_curve: None,
+        compound_id: None,
         preserve_pitch: None,
         eq: None,
         compressor: None,
@@ -108,6 +110,7 @@ proptest! {
             frame_rate: None,
             in_point: None,
             out_point: None,
+            sequences: vec![],
             playhead: 0.0,
         };
         assert_invariants(&state, source);

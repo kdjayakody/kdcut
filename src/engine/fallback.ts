@@ -1,4 +1,5 @@
 import { clipSpeed } from '../lib/clipSpeed'
+import { hasSpeedRamp, sanitizeSpeedCurve, sourceOffsetAtTimeline, splitSpeedCurve, splitTrimPoints, timelineDurationForClip } from '../lib/speedRamp'
 import { clampClipVolume, isChannelMode } from '../lib/audioMix'
 import { clampFadeDuration, clampFades, sliceFades, supportsVisualFade } from '../lib/fade'
 import { snapToFrame } from '../lib/frames'
@@ -50,7 +51,7 @@ function succeed(timeline: TimelineState, inverse: EngineCommand, message: strin
 }
 
 function sourceDuration(clip: TimelineClip, source: number | null): number {
-  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated') {
+  if (clip.kind === 'image' || clip.kind === 'text' || clip.kind === 'generated' || clip.kind === 'compound') {
     return Number.POSITIVE_INFINITY
   }
   return source ?? clip.trimOut
@@ -106,6 +107,13 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     next.speed = speed
     next.duration = Math.max(MIN_CLIP_DURATION, span / speed)
   }
+  if (patch.speedCurve !== undefined) {
+    const span = Math.max(MIN_CLIP_DURATION, next.trimOut - next.trimIn)
+    const curve = sanitizeSpeedCurve(patch.speedCurve, span)
+    if (curve) next.speedCurve = curve
+    else delete next.speedCurve
+    next.duration = Math.max(MIN_CLIP_DURATION, timelineDurationForClip(next))
+  }
   if (patch.muteEmbeddedAudio !== undefined) next.muteEmbeddedAudio = Boolean(patch.muteEmbeddedAudio)
   if (patch.keyframes !== undefined) next.keyframes = sanitizeKeyframes(patch.keyframes, next.duration)
   if (patch.denoiseLuma !== undefined) next.denoiseLuma = Number.isFinite(patch.denoiseLuma) ? Math.min(1, Math.max(0, patch.denoiseLuma)) : clip.denoiseLuma
@@ -143,7 +151,7 @@ function applyPatch(clip: TimelineClip, patch: Partial<TimelineClip>, source: nu
     const maxTrimIn = Math.max(0, limit - MIN_CLIP_DURATION)
     next.trimIn = clamp(rawIn, 0, maxTrimIn)
     next.trimOut = clamp(rawOut, next.trimIn + MIN_CLIP_DURATION, sourceLimit)
-    next.duration = (next.trimOut - next.trimIn) / clipSpeed(next)
+    next.duration = hasSpeedRamp(next) ? timelineDurationForClip(next) : (next.trimOut - next.trimIn) / clipSpeed(next)
   }
   const touchesFade =
     patch.fadeIn !== undefined ||
@@ -206,21 +214,25 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       const hasFades =
         supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
       const splitKeys = splitKeyframes(clip.keyframes, offset, offset, clip.duration - offset, clip)
+      const splitTrim = splitTrimPoints(clip, offset)
+      const splitCurve = splitSpeedCurve(clip, offset)
       const left: TimelineClip = {
         ...clip,
         duration: offset,
-        trimOut: clip.trimIn + offset * clipSpeed(clip),
+        trimOut: splitTrim.leftTrimOut,
         ...(hasFades ? sliceFades(clip, 0, offset) : {}),
         keyframes: splitKeys.left,
+        ...(splitCurve.left ? { speedCurve: splitCurve.left } : {}),
       }
       const right: TimelineClip = {
         ...clip,
         id: command.newClipId,
         start: playhead,
         duration: clip.duration - offset,
-        trimIn: clip.trimIn + offset * clipSpeed(clip),
+        trimIn: splitTrim.rightTrimIn,
         ...(hasFades ? sliceFades(clip, offset, clip.duration) : {}),
         keyframes: splitKeys.right,
+        ...(splitCurve.right ? { speedCurve: splitCurve.right } : {}),
       }
       next.clips = next.clips.flatMap((item) => (item.id === clip.id ? [left, right] : [item]))
       return succeed(next, inverse, 'Clip split at playhead')
@@ -243,14 +255,17 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
           return {
             ...clip,
             start: nextStart,
-            trimIn: clip.trimIn + delta * speed,
+            trimIn: hasSpeedRamp(clip) ? clip.trimIn + sourceOffsetAtTimeline(clip, delta) : clip.trimIn + delta * speed,
             duration: nextDuration,
             ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
             keyframes: trimKeyframes(clip.keyframes, 'start', delta, nextDuration, clip),
           }
         }
         const speed = clipSpeed(clip)
-        const nextEnd = clamp(command.time, clip.start + MIN_CLIP_DURATION, clip.start + (limit - clip.trimIn) / speed)
+        const maxDuration = hasSpeedRamp(clip)
+          ? timelineDurationForClip({ ...clip, trimOut: limit })
+          : (limit - clip.trimIn) / speed
+        const nextEnd = clamp(command.time, clip.start + MIN_CLIP_DURATION, clip.start + maxDuration)
         const duration = nextEnd - clip.start
         const fades =
           supportsVisualFade(clip.kind) && (clip.fadeIn !== undefined || clip.fadeOut !== undefined)
@@ -259,7 +274,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
         return {
           ...clip,
           duration,
-          trimOut: clip.trimIn + duration * speed,
+          trimOut: hasSpeedRamp(clip) ? clip.trimIn + sourceOffsetAtTimeline(clip, duration) : clip.trimIn + duration * speed,
           ...(fades ? { fadeIn: fades.fadeIn, fadeOut: fades.fadeOut } : {}),
           keyframes: trimKeyframes(clip.keyframes, 'end', 0, duration, clip),
         }
@@ -370,6 +385,7 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
       if (command.inPoint !== undefined) next.inPoint = command.inPoint
       if (command.outPoint !== undefined) next.outPoint = command.outPoint
       if (command.transitions) next.transitions = command.transitions.map((item) => ({ ...item }))
+      if (command.sequences) next.sequences = command.sequences.map((sequence) => ({ ...sequence }))
       return succeed(clampPlayhead(next), inverse)
     case 'SetClipKeyframes': {
       if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
@@ -413,6 +429,19 @@ export function applyFallbackCommand(state: TimelineState, command: EngineComman
     case 'DeleteTransition':
       next.transitions = (next.transitions ?? []).filter((item) => item.id !== command.id)
       return succeed(next, inverse, 'Removed transition')
+    case 'SetClipSpeedCurve': {
+      if (clipOnLockedTrack(next, command.clipId)) return fail('Track is locked')
+      next.clips = next.clips.map((clip) => {
+        if (clip.id !== command.clipId) return clip
+        const span = Math.max(MIN_CLIP_DURATION, clip.trimOut - clip.trimIn)
+        const curve = sanitizeSpeedCurve(command.speedCurve, span)
+        const updated = { ...clip, speedCurve: curve }
+        if (!curve) delete updated.speedCurve
+        updated.duration = Math.max(MIN_CLIP_DURATION, timelineDurationForClip(updated))
+        return updated
+      })
+      return succeed(clampPlayhead(next), inverse, command.speedCurve ? 'Updated speed ramp' : 'Cleared speed ramp')
+    }
     default:
       return fail('Unknown command')
   }

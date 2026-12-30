@@ -1,6 +1,10 @@
 import { clipIsAudible } from './audioMix'
 import { clampEq, connectCompressor, connectEq, DEFAULT_COMPRESSOR } from './audioEffects'
 import { clipPreservePitch, clipSpeed } from './clipSpeed'
+import { hasSpeedRamp } from './speedRamp'
+import { sourceTimeForClip } from './transform'
+import { flattenTimeline } from './compound'
+import type { NestedSequence } from '../types'
 import { timeStretchBuffer } from './timeStretch'
 import { loadMediaBlob } from './idb'
 import { reverseAudioBuffer, reversedBufferOffset } from './reverseAudio'
@@ -71,6 +75,24 @@ function scheduleClipGain(
   }
 }
 
+function resampleClipBuffer(ctx: OfflineAudioContext, buffer: AudioBuffer, clip: TimelineClip): AudioBuffer {
+  const frames = Math.max(1, Math.round(clip.duration * buffer.sampleRate))
+  const out = ctx.createBuffer(buffer.numberOfChannels, frames, buffer.sampleRate)
+  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+    const input = buffer.getChannelData(channel)
+    const output = out.getChannelData(channel)
+    for (let i = 0; i < frames; i += 1) {
+      const sourceTime = sourceTimeForClip(clip, clip.start + i / buffer.sampleRate)
+      const index = sourceTime * buffer.sampleRate
+      const left = Math.max(0, Math.min(input.length - 1, Math.floor(index)))
+      const right = Math.max(0, Math.min(input.length - 1, left + 1))
+      const frac = index - left
+      output[i] = (input[left] ?? 0) * (1 - frac) + (input[right] ?? 0) * frac
+    }
+  }
+  return out
+}
+
 export async function mixTimelineAudio(options: {
   clips: TimelineClip[]
   assets: MediaAsset[]
@@ -80,8 +102,13 @@ export async function mixTimelineAudio(options: {
   volume: number
   muted: boolean
   transitions?: TimelineTransition[]
+  sequences?: NestedSequence[]
   normalizeTarget?: number | null
 }): Promise<AudioBuffer> {
+  if (options.sequences?.length) {
+    const flat = flattenTimeline(options.clips, options.sequences, options.tracks, options.transitions ?? [])
+    options = { ...options, clips: flat.clips, tracks: flat.tracks, transitions: flat.transitions }
+  }
   const startTime = Math.max(0, options.startTime ?? 0)
   const duration = Math.max(0.1, options.duration)
   const frames = Math.max(1, Math.round(duration * SAMPLE_RATE))
@@ -130,7 +157,7 @@ export async function mixTimelineAudio(options: {
       for (let i = 0; i < frames; i += 1) {
         const timelineTime = startTime + i / SAMPLE_RATE
         if (timelineTime < clip.start || timelineTime >= clip.start + clip.duration) continue
-        const sourceTime = clip.trimIn + (timelineTime - clip.start) * clipSpeed(clip)
+        const sourceTime = sourceTimeForClip(clip, timelineTime)
         const index = Math.min(left.length - 1, Math.max(0, Math.round(sourceTime * buffer.sampleRate)))
         voiceEnvelope[i] = Math.max(voiceEnvelope[i], Math.abs(left[index] ?? 0))
       }
@@ -160,13 +187,15 @@ export async function mixTimelineAudio(options: {
     }
 
     const speed = clipSpeed(clip)
-    const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4
+    const ramped = hasSpeedRamp(clip)
+    const keepPitch = clipPreservePitch(clip) && Math.abs(speed - 1) > 1e-4 && !ramped
     let sourceBuffer = clip.reversed ? reverseAudioBuffer(offline, buffer) : buffer
     if (keepPitch) sourceBuffer = timeStretchBuffer(offline, sourceBuffer, speed)
+    if (ramped) sourceBuffer = resampleClipBuffer(offline, sourceBuffer, clip)
     sourceBuffer = processClipBuffer(offline, sourceBuffer, clip)
     const source = offline.createBufferSource()
     source.buffer = sourceBuffer
-    source.playbackRate.value = keepPitch ? 1 : speed
+    source.playbackRate.value = ramped || keepPitch ? 1 : speed
     const eqed = connectEq(offline, source, clampEq(clip.eq))
     const compressed = connectCompressor(offline, eqed, clip.compressor ?? DEFAULT_COMPRESSOR)
     const gain = offline.createGain()
@@ -195,13 +224,17 @@ export async function mixTimelineAudio(options: {
     if (playEnd <= playStart) continue
     const localStart = playStart - clip.start
     const playDuration = playEnd - playStart
-    const sourceTime = clip.reversed
-      ? clip.trimOut - localStart * speed
-      : clip.trimIn + localStart * speed
-    const sourceOffset = clip.reversed
-      ? reversedBufferOffset(sourceBuffer.duration, keepPitch ? sourceTime / speed : sourceTime)
-      : (keepPitch ? sourceTime / speed : sourceTime)
-    const sourceDuration = keepPitch ? playDuration : playDuration * speed
+    const sourceTime = ramped
+      ? localStart
+      : clip.reversed
+        ? clip.trimOut - localStart * speed
+        : clip.trimIn + localStart * speed
+    const sourceOffset = ramped
+      ? localStart
+      : clip.reversed
+        ? reversedBufferOffset(sourceBuffer.duration, keepPitch ? sourceTime / speed : sourceTime)
+        : (keepPitch ? sourceTime / speed : sourceTime)
+    const sourceDuration = ramped || keepPitch ? playDuration : playDuration * speed
     source.start(playStart - startTime, Math.max(0, sourceOffset), sourceDuration)
   }
 

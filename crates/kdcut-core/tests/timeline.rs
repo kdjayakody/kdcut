@@ -33,6 +33,8 @@ fn video_clip() -> TimelineClip {
         fit: None,
         reversed: None,
         speed: None,
+        speed_curve: None,
+        compound_id: None,
         preserve_pitch: None,
         eq: None,
         compressor: None,
@@ -63,6 +65,7 @@ fn state_with(clip: TimelineClip) -> TimelineState {
         frame_rate: None,
         in_point: None,
         out_point: None,
+        sequences: vec![],
     }
 }
 
@@ -149,6 +152,7 @@ fn insert_splits_a_spanning_clip_and_pushes_the_right_half() {
         frame_rate: None,
         in_point: None,
         out_point: None,
+        sequences: vec![],
     };
 
     let next = insert_clip(&state, incoming, &["clip_r".into()]).unwrap();

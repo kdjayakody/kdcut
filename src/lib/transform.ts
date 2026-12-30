@@ -1,4 +1,6 @@
 import { clamp } from './time'
+import { hasSpeedRamp, sourceOffsetAtTimeline } from './speedRamp'
+import { clipSpeed } from './clipSpeed'
 import type { ClipCrop, FitMode, TimelineClip } from '../types'
 
 export const DEFAULT_CROP: ClipCrop = { x: 0, y: 0, w: 1, h: 1 }
@@ -40,7 +42,12 @@ export function fittedRect(
 
 export function sourceTimeForClip(clip: TimelineClip, playhead: number): number {
   const local = playhead - clip.start
-  const speed = Number.isFinite(clip.speed) ? Math.min(4, Math.max(0.25, clip.speed ?? 1)) : 1
+  if (hasSpeedRamp(clip)) {
+    const offset = sourceOffsetAtTimeline(clip, local)
+    if (clip.reversed) return Math.max(0, clip.trimOut - offset)
+    return clip.trimIn + offset
+  }
+  const speed = clipSpeed(clip)
   if (clip.reversed) return Math.max(0, clip.trimOut - local * speed)
   return clip.trimIn + local * speed
 }

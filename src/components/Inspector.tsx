@@ -15,6 +15,9 @@ import { Icon, type IconName } from './Icon'
 import { DeviceTools } from './DeviceTools'
 import { MediaInfo } from './MediaInfo'
 import { Range } from './Range'
+import { KeyframeGraph } from './KeyframeGraph'
+import { SpeedRampEditor } from './SpeedRampEditor'
+import { ScenePanel, SilencePanel } from './AnalysisPanels'
 
 const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
   video: { name: 'Video clip', icon: 'video' },
@@ -22,6 +25,7 @@ const CLIP_KINDS: Record<ClipKind, { name: string; icon: IconName }> = {
   image: { name: 'Image clip', icon: 'image' },
   text: { name: 'Text clip', icon: 'text' },
   generated: { name: 'Generated clip', icon: 'video' },
+  compound: { name: 'Compound clip', icon: 'video' },
 }
 
 interface PercentFieldProps {
@@ -153,6 +157,17 @@ function ClipTools({ clip }: { clip: NonNullable<ReturnType<typeof selectInspect
           </div>
         ))}
       </section>
+      <KeyframeGraph />
+      <SpeedRampEditor />
+      <SilencePanel />
+      <ScenePanel />
+      {clip.kind === 'compound' ? (
+        <section className="group">
+          <h3>Compound clip</h3>
+          <button type="button" className="btn" data-testid="open-compound" onClick={() => useProjectStore.getState().openCompoundClip(clip.id)}>Open compound clip</button>
+          <button type="button" className="btn" data-testid="decompose-compound" onClick={() => useProjectStore.getState().decomposeCompoundClip(clip.id)}>Decompose</button>
+        </section>
+      ) : null}
       {clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'generated' ? (
         <section className="group">
           <h3>Video denoise</h3>

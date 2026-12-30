@@ -608,6 +608,10 @@ fn apply_command(
                 next.transitions = serde_json::from_value(transitions.clone())
                     .map_err(|err| format!("Invalid transitions: {err}"))?;
             }
+            if let Some(sequences) = payload.get("sequences") {
+                next.sequences = serde_json::from_value(sequences.clone())
+                    .map_err(|err| format!("Invalid sequences: {err}"))?;
+            }
             Ok((next, inverse, None))
         }
         "AddTrack" => {
@@ -885,6 +889,249 @@ fn apply_command(
             let mut next = state.clone();
             next.transitions.retain(|item| item.id != id);
             Ok((next, inverse, Some("Removed transition".into())))
+        }
+        "SetClipSpeedCurve" => {
+            let clip_id = string_field(payload, "clipId")?;
+            if clip_locked(state, &clip_id) {
+                return Err("Track is locked".into());
+            }
+            let mut next = state.clone();
+            if let Some(clip) = next.clips.iter_mut().find(|item| item.id == clip_id) {
+                let span = (clip.trim_out - clip.trim_in).max(crate::time::MIN_CLIP_DURATION);
+                let curve =
+                    crate::speed_ramp::sanitize_speed_curve(payload.get("speedCurve"), span);
+                clip.speed_curve = curve
+                    .as_ref()
+                    .map(|points| crate::speed_ramp::curve_to_value(points));
+                clip.duration = crate::speed_ramp::timeline_duration_for_clip(clip)
+                    .max(crate::time::MIN_CLIP_DURATION);
+            }
+            let message = if payload
+                .get("speedCurve")
+                .is_some_and(|value| !value.is_null())
+            {
+                "Updated speed ramp"
+            } else {
+                "Cleared speed ramp"
+            };
+            Ok((next, inverse, Some(message.into())))
+        }
+        "NumericTrim" => {
+            let clip_id = string_field(payload, "clipId")?;
+            let tool = string_field(payload, "tool")?;
+            let frames = number_field(payload, "frames")?;
+            let fps = state.frame_rate.unwrap_or(30.0).max(1.0);
+            let delta = frames / fps;
+            let clip = state
+                .clips
+                .iter()
+                .find(|item| item.id == clip_id)
+                .ok_or_else(|| "Clip not found".to_string())?
+                .clone();
+            if clip_locked(state, &clip_id) {
+                return Err("Track is locked".into());
+            }
+            if tool == "slip" {
+                let source = optional_number(payload, "sourceDuration");
+                let next = slip_clip(state, &clip_id, delta, source).map_err(|err| err.message)?;
+                let applied = next
+                    .clips
+                    .iter()
+                    .find(|item| item.id == clip_id)
+                    .map(|item| item.trim_in - clip.trim_in)
+                    .unwrap_or(0.0);
+                let message = if (applied - delta).abs() > 1e-6 {
+                    Some("Trim stopped at the start or end of the source media".into())
+                } else {
+                    None
+                };
+                return Ok((next, inverse, message));
+            }
+            if tool == "slide" {
+                let sources = payload
+                    .get("sourceDurations")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let next = slide_clip(state, &clip_id, clip.start + delta, &sources)
+                    .map_err(|err| err.message)?;
+                return Ok((next, inverse, None));
+            }
+            if tool == "roll" {
+                let right = state
+                    .clips
+                    .iter()
+                    .filter(|item| {
+                        item.track_id == clip.track_id
+                            && item.id != clip.id
+                            && item.start + 1e-4 >= clip.start + clip.duration
+                    })
+                    .min_by(|a, b| {
+                        a.start
+                            .partial_cmp(&b.start)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .ok_or_else(|| "Roll needs an adjacent clip".to_string())?;
+                let sources = payload
+                    .get("sourceDurations")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let next = roll_trim(
+                    state,
+                    &clip.id,
+                    &right.id,
+                    clip.start + clip.duration + delta,
+                    &sources,
+                )
+                .map_err(|err| err.message)?;
+                return Ok((next, inverse, None));
+            }
+            let source = optional_number(payload, "sourceDuration");
+            let next = ripple_trim(
+                state,
+                &clip_id,
+                "end",
+                clip.start + clip.duration + delta,
+                source,
+            )
+            .map_err(|err| err.message)?;
+            Ok((next, inverse, None))
+        }
+        "SplitClipAtTimes" => {
+            let clip_id = string_field(payload, "clipId")?;
+            if clip_locked(state, &clip_id) {
+                return Err("Track is locked".into());
+            }
+            let origin = state
+                .clips
+                .iter()
+                .find(|item| item.id == clip_id)
+                .ok_or_else(|| "Clip not found".to_string())?
+                .clone();
+            let mut times: Vec<f64> =
+                serde_json::from_value(payload.get("times").cloned().unwrap_or_else(|| json!([])))
+                    .unwrap_or_default();
+            times.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+            let new_ids: Vec<String> = serde_json::from_value(
+                payload
+                    .get("newClipIds")
+                    .cloned()
+                    .unwrap_or_else(|| json!([])),
+            )
+            .unwrap_or_default();
+            let mut next = state.clone();
+            for (i, time) in times.iter().enumerate() {
+                let target = next.clips.iter().find(|item| {
+                    item.track_id == origin.track_id
+                        && *time > item.start + 1e-6
+                        && *time < item.start + item.duration - 1e-6
+                });
+                let Some(target) = target.cloned() else {
+                    continue;
+                };
+                let new_id = new_ids
+                    .get(times.len() - 1 - i)
+                    .cloned()
+                    .unwrap_or_else(|| format!("{clip_id}_s{i}"));
+                if let Ok((split, _)) = split_clip(&next, &target.id, *time, &new_id) {
+                    next = split;
+                }
+            }
+            Ok((next, inverse, Some("Split clip at detected cuts".into())))
+        }
+        "CreateCompoundClip" => {
+            let ids: Vec<String> = serde_json::from_value(
+                payload
+                    .get("ids")
+                    .cloned()
+                    .ok_or_else(|| "Missing ids".to_string())?,
+            )
+            .map_err(|err| format!("Invalid ids: {err}"))?;
+            if any_locked(state, &ids) {
+                return Err("Track is locked".into());
+            }
+            let selected = state
+                .clips
+                .iter()
+                .filter(|clip| ids.contains(&clip.id))
+                .count();
+            if selected < 2 {
+                return Err("Select at least two clips to make a compound clip".into());
+            }
+            let sequence = payload
+                .get("sequence")
+                .cloned()
+                .ok_or_else(|| "Missing sequence".to_string())?;
+            let mut clip = parse_clip(
+                payload
+                    .get("clip")
+                    .ok_or_else(|| "Missing clip".to_string())?,
+            )?;
+            clip.kind = crate::model::ClipKind::Compound;
+            if let Some(clips) = sequence.get("clips").and_then(Value::as_array) {
+                let duration = clips.iter().fold(0.1_f64, |max, item| {
+                    let start = item.get("start").and_then(Value::as_f64).unwrap_or(0.0);
+                    let dur = item.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+                    max.max(start + dur)
+                });
+                clip.duration = duration;
+            }
+            let mut next = state.clone();
+            next.clips.retain(|item| !ids.contains(&item.id));
+            next.clips.push(clip);
+            let sequence_id = sequence
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            next.sequences.retain(|item| {
+                item.get("id").and_then(Value::as_str) != Some(sequence_id.as_str())
+            });
+            next.sequences.push(sequence);
+            Ok((next, inverse, Some("Created compound clip".into())))
+        }
+        "DecomposeCompoundClip" => {
+            let clip_id = string_field(payload, "clipId")?;
+            let clip = state
+                .clips
+                .iter()
+                .find(|item| item.id == clip_id)
+                .ok_or_else(|| "Select a compound clip to decompose".to_string())?
+                .clone();
+            if clip.kind != crate::model::ClipKind::Compound || clip.compound_id.is_none() {
+                return Err("Select a compound clip to decompose".into());
+            }
+            if clip_locked(state, &clip_id) {
+                return Err("Track is locked".into());
+            }
+            let compound_id = clip.compound_id.clone().unwrap();
+            let sequence = state
+                .sequences
+                .iter()
+                .find(|item| item.get("id").and_then(Value::as_str) == Some(compound_id.as_str()))
+                .cloned()
+                .ok_or_else(|| "Compound clip contents are missing".to_string())?;
+            let mut next = state.clone();
+            next.clips.retain(|item| item.id != clip.id);
+            if let Some(inners) = sequence.get("clips").and_then(Value::as_array) {
+                for inner in inners {
+                    let mut restored = parse_clip(inner)?;
+                    restored.id = format!("{}_{}", clip.id, restored.id);
+                    restored.start = clip.start + restored.start - clip.trim_in;
+                    restored.track_id = clip.track_id.clone();
+                    next.clips.push(restored);
+                }
+            }
+            let used: Vec<String> = next
+                .clips
+                .iter()
+                .filter_map(|item| item.compound_id.clone())
+                .collect();
+            next.sequences.retain(|item| {
+                item.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| used.iter().any(|item_id| item_id == id))
+            });
+            Ok((next, inverse, Some("Decomposed compound clip".into())))
         }
         other => Err(format!("Unknown command '{other}'")),
     }
