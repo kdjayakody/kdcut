@@ -177,6 +177,8 @@ pub struct ClipPatch {
     pub y: Option<f64>,
     pub scale: Option<f64>,
     pub rotation: Option<f64>,
+    pub fit: Option<String>,
+    pub crop: Option<crate::model::ClipCrop>,
     pub reversed: Option<bool>,
     pub mute_embedded_audio: Option<bool>,
     pub link_group_id: Option<Option<String>>,
@@ -275,6 +277,23 @@ fn apply_clip_patch(clip: &mut TimelineClip, patch: &ClipPatch, source: Option<f
             rotation
         } else {
             original.rotation.unwrap_or(rotation)
+        });
+    }
+    if let Some(fit) = &patch.fit {
+        clip.fit = Some(if fit == "fill" {
+            "fill".into()
+        } else {
+            "fit".into()
+        });
+    }
+    if let Some(crop) = &patch.crop {
+        let x = clamp(if crop.x.is_finite() { crop.x } else { 0.0 }, 0.0, 0.99);
+        let y = clamp(if crop.y.is_finite() { crop.y } else { 0.0 }, 0.0, 0.99);
+        clip.crop = Some(crate::model::ClipCrop {
+            x,
+            y,
+            w: clamp(if crop.w.is_finite() { crop.w } else { 1.0 }, 0.01, 1.0 - x),
+            h: clamp(if crop.h.is_finite() { crop.h } else { 1.0 }, 0.01, 1.0 - y),
         });
     }
     if let Some(reversed) = patch.reversed {

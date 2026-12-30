@@ -4,7 +4,7 @@ import { CLIP_LABELS } from '../lib/labels'
 import { formatDuration } from '../lib/time'
 import { selectInspectorClip, useProjectStore } from '../store/projectStore'
 
-import type { ClipKind } from '../types'
+import { PROJECT_FRAME_RATES, type ClipKind } from '../types'
 import { Icon, type IconName } from './Icon'
 import { MediaInfo } from './MediaInfo'
 import { Range } from './Range'
@@ -110,7 +110,9 @@ function ProjectSummary() {
   )
 }
 
-export function Inspector({ onClose }: { onClose?: () => void } = {}) {
+export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void; onShowUndoHistory?: () => void } = {}) {
+  const projectFrameRate = useProjectStore((state) => state.frameRate)
+  const setFrameRate = useProjectStore((state) => state.setFrameRate)
   const labelSession = useRef<symbol | undefined>(undefined)
   const clipSession = useRef<symbol | undefined>(undefined)
   const startClipSession = () => {
@@ -137,12 +139,33 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
     <aside className="panel inspector">
       <div className="panel-title">
         <h2>Properties</h2>
+        {onShowUndoHistory ? (
+          <button type="button" className="btn btn-quiet" data-testid="undo-history-sheet" onClick={onShowUndoHistory}>
+            Edits
+          </button>
+        ) : null}
         {onClose ? (
           <button type="button" className="btn btn-quiet btn-icon" aria-label="Close properties" onClick={onClose}>
             <Icon name="close" />
           </button>
         ) : null}
       </div>
+      {onShowUndoHistory ? (
+        <label className="field" htmlFor="project-fps-sheet">
+          Project frame rate
+          <select
+            id="project-fps-sheet"
+            name="project-fps-sheet"
+            data-testid="project-fps-sheet"
+            value={String(projectFrameRate)}
+            onChange={(event) => setFrameRate(Number(event.target.value))}
+          >
+            {PROJECT_FRAME_RATES.map((rate) => (
+              <option key={rate} value={rate}>{rate} fps</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <div className="inspector-body">
         {!clip && marker ? (
           <>
@@ -202,7 +225,9 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
             </button>
           </>
         ) : !clip ? (
+          <>
           <ProjectSummary />
+          </>
         ) : (
           <>
             <div className="selection-head">
@@ -378,6 +403,38 @@ export function Inspector({ onClose }: { onClose?: () => void } = {}) {
                     <option value="fill">Fill</option>
                   </select>
                 </label>
+                <PercentField
+                  label="Crop left"
+                  value={clip.crop?.x ?? 0}
+                  onChange={(x, session) => {
+                    const crop = clip.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+                    updateClip(clip.id, { crop: { ...crop, x, w: Math.min(crop.w, 1 - x) } }, session)
+                  }}
+                />
+                <PercentField
+                  label="Crop top"
+                  value={clip.crop?.y ?? 0}
+                  onChange={(y, session) => {
+                    const crop = clip.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+                    updateClip(clip.id, { crop: { ...crop, y, h: Math.min(crop.h, 1 - y) } }, session)
+                  }}
+                />
+                <PercentField
+                  label="Crop width"
+                  value={clip.crop?.w ?? 1}
+                  onChange={(w, session) => {
+                    const crop = clip.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+                    updateClip(clip.id, { crop: { ...crop, w: Math.max(0.01, Math.min(w, 1 - crop.x)) } }, session)
+                  }}
+                />
+                <PercentField
+                  label="Crop height"
+                  value={clip.crop?.h ?? 1}
+                  onChange={(h, session) => {
+                    const crop = clip.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+                    updateClip(clip.id, { crop: { ...crop, h: Math.max(0.01, Math.min(h, 1 - crop.y)) } }, session)
+                  }}
+                />
                 <button type="button" className="btn" data-testid="reset-transform" onClick={() => updateClip(clip.id, { scale: 1, rotation: 0, x: 0.5, y: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fit' })}>Reset crop and transform</button>
               </section>
             ) : null}

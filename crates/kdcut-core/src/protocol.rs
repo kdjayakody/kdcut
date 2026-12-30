@@ -142,6 +142,14 @@ fn patch_from_value(value: &Value) -> ClipPatch {
     if let Some(v) = value.get("rotation").and_then(Value::as_f64) {
         patch.rotation = Some(v);
     }
+    if let Some(v) = value.get("fit").and_then(Value::as_str) {
+        patch.fit = Some(v.to_string());
+    }
+    if let Some(crop) = value.get("crop") {
+        if let Ok(parsed) = serde_json::from_value::<crate::model::ClipCrop>(crop.clone()) {
+            patch.crop = Some(parsed);
+        }
+    }
     if let Some(v) = value.get("reversed").and_then(Value::as_bool) {
         patch.reversed = Some(v);
     }
