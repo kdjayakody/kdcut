@@ -1,4 +1,5 @@
 import { pickRecorderMimeType } from './mime'
+import { muxVp8Webm, type MuxedFrame } from './webmMuxer'
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 
 export function drawDemoFrame(
@@ -44,21 +45,90 @@ export function drawDemoFrame(
   ctx.fillRect((width - barWidth) / 2, height * 0.62, barWidth * progress, 8)
 }
 
-export async function generateSampleVideoBlob(durationSec = 6): Promise<Blob> {
-  const canvas = document.createElement('canvas')
-  canvas.width = PROJECT_WIDTH
-  canvas.height = PROJECT_HEIGHT
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
-    throw new Error('Canvas is not available')
+const SAMPLE_FPS = 30
+
+async function encodeSampleWithWebCodecs(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  durationSec: number,
+): Promise<Blob> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+    throw new Error('WebCodecs is not available')
   }
 
+  const config: VideoEncoderConfig = {
+    codec: 'vp8',
+    width: canvas.width,
+    height: canvas.height,
+    bitrate: 2_500_000,
+    framerate: SAMPLE_FPS,
+  }
+  const support = await VideoEncoder.isConfigSupported(config)
+  if (!support.supported) {
+    throw new Error('VP8 encoding is not available')
+  }
+
+  const frames: MuxedFrame[] = []
+  let encoderError: Error | null = null
+  const encoder = new VideoEncoder({
+    output: (chunk) => {
+      const data = new Uint8Array(chunk.byteLength)
+      chunk.copyTo(data)
+      frames.push({
+        timestampMs: chunk.timestamp / 1000,
+        keyFrame: chunk.type === 'key',
+        data,
+      })
+    },
+    error: (error) => {
+      encoderError = error instanceof Error ? error : new Error('Sample encoder failed')
+    },
+  })
+  encoder.configure(config)
+
+  const frameCount = Math.max(1, Math.round(durationSec * SAMPLE_FPS))
+  const frameDurationUs = Math.round(1_000_000 / SAMPLE_FPS)
+  for (let i = 0; i < frameCount; i += 1) {
+    if (encoderError) throw encoderError
+    drawDemoFrame(ctx, i / SAMPLE_FPS, canvas.width, canvas.height)
+    const frame = new VideoFrame(canvas, {
+      timestamp: i * frameDurationUs,
+      duration: frameDurationUs,
+    })
+    encoder.encode(frame, { keyFrame: i % SAMPLE_FPS === 0 })
+    frame.close()
+    if (encoder.encodeQueueSize > 8) {
+      await new Promise((resolve) => {
+        encoder.addEventListener('dequeue', resolve, { once: true })
+      })
+    }
+  }
+
+  await encoder.flush()
+  encoder.close()
+  if (encoderError) throw encoderError
+  if (frames.length === 0) throw new Error('Sample encoder produced no frames')
+
+  frames.sort((a, b) => a.timestampMs - b.timestampMs)
+  return muxVp8Webm({
+    width: canvas.width,
+    height: canvas.height,
+    durationMs: durationSec * 1000,
+    frames,
+  })
+}
+
+async function recordSampleWithMediaRecorder(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  durationSec: number,
+): Promise<Blob> {
   const mimeType = pickRecorderMimeType()
   if (!mimeType || typeof MediaRecorder === 'undefined') {
     throw new Error('MediaRecorder is not available')
   }
 
-  const stream = canvas.captureStream(30)
+  const stream = canvas.captureStream(SAMPLE_FPS)
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_500_000 })
   const chunks: Blob[] = []
   recorder.ondataavailable = (event) => {
@@ -72,22 +142,54 @@ export async function generateSampleVideoBlob(durationSec = 6): Promise<Blob> {
 
   recorder.start(100)
   const started = performance.now()
+  const frameMs = 1000 / SAMPLE_FPS
 
   await new Promise<void>((resolve) => {
-    const tick = (now: number) => {
-      const time = (now - started) / 1000
+    const tick = () => {
+      const time = (performance.now() - started) / 1000
       drawDemoFrame(ctx, time, canvas.width, canvas.height)
       if (time < durationSec) {
-        requestAnimationFrame(tick)
+        // Timers keep running in a background tab; rAF does not.
+        window.setTimeout(tick, frameMs)
       } else {
         resolve()
       }
     }
-    requestAnimationFrame(tick)
+    tick()
   })
 
   recorder.stop()
   stream.getTracks().forEach((track) => track.stop())
   await stopped
   return new Blob(chunks, { type: mimeType })
+}
+
+async function loadBundledSampleVideo(): Promise<Blob | null> {
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}sample-demo.webm`)
+    if (!response.ok) return null
+    const blob = await response.blob()
+    return blob.size > 0 ? blob : null
+  } catch {
+    return null
+  }
+}
+
+export async function generateSampleVideoBlob(durationSec = 6): Promise<Blob> {
+  const bundled = await loadBundledSampleVideo()
+  if (bundled) return bundled
+
+  const canvas = document.createElement('canvas')
+  canvas.width = PROJECT_WIDTH
+  canvas.height = PROJECT_HEIGHT
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('Canvas is not available')
+  }
+
+  try {
+    return await encodeSampleWithWebCodecs(ctx, canvas, durationSec)
+  } catch {
+    return recordSampleWithMediaRecorder(canvas, ctx, durationSec)
+  }
 }
