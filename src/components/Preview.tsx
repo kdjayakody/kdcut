@@ -4,6 +4,7 @@ import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
+import { AudioMeter } from './AudioMeter'
 import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
 import { Range } from './Range'
@@ -298,6 +299,7 @@ export function Preview() {
             </select>
           </label>
         </div>
+        <AudioMeter />
         <div className="transport-volume">
           <button
             type="button"

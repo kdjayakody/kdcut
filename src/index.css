@@ -801,6 +801,55 @@ input[type="range"]::-moz-range-thumb {
   width: 90px;
 }
 
+.audio-meter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.audio-meter-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 28px;
+}
+
+.audio-meter-bar {
+  position: relative;
+  width: 6px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #111;
+}
+
+.audio-meter-fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(to top, #22c55e, #eab308 70%, #ef4444);
+}
+
+.audio-meter-clip {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.audio-meter-clip.on {
+  color: #ef4444;
+}
+
+.audio-meter-lufs {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .preview-rate select {
   min-height: var(--control);
   border: 1px solid var(--line);
@@ -1449,6 +1498,10 @@ input[type="range"]::-moz-range-thumb {
 .app-shell[data-layout="phone"] .transport-volume {
   grid-column: 1 / -1;
   justify-self: stretch;
+}
+
+.app-shell[data-layout="phone"] .audio-meter-lufs {
+  display: none;
 }
 
 .app-shell[data-layout="phone"] .preview-rate select {

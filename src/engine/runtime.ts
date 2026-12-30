@@ -1,4 +1,5 @@
 import { clipIsAudible, connectChannelMode, createLimiter, type ChannelMode } from '../lib/audioMix'
+import { emptyMeter, meterFromChannels, type MeterReading } from '../lib/meters'
 import { drawDemoFrame } from '../lib/demo'
 import { effectiveOpacity } from '../lib/fade'
 import { loadMediaBlob } from '../lib/idb'
@@ -63,6 +64,9 @@ export class MediaRuntime {
   private master: GainNode | null = null
   private limiter: DynamicsCompressorNode | null = null
   private streamDest: MediaStreamAudioDestinationNode | null = null
+  private analyserL: AnalyserNode | null = null
+  private analyserR: AnalyserNode | null = null
+  private meterSplit: ChannelSplitterNode | null = null
   private decoded = new Map<string, AudioBuffer>()
   private reversed = new Map<string, AudioBuffer>()
   private decodeJobs = new Map<string, Promise<AudioBuffer | null>>()
@@ -145,6 +149,7 @@ export class MediaRuntime {
       this.limiter = createLimiter(this.audioCtx)
       this.master.connect(this.limiter)
       this.limiter.connect(this.audioCtx.destination)
+      this.attachMeter(this.audioCtx, this.limiter)
     }
     const activation = typeof navigator !== 'undefined' ? navigator.userActivation : undefined
     if (this.audioCtx.state === 'suspended' && (!activation || activation.hasBeenActive)) {
@@ -269,6 +274,26 @@ export class MediaRuntime {
     } catch {
       this.stopReverseVoice(clip.id)
     }
+  }
+
+  private attachMeter(ctx: AudioContext, input: AudioNode): void {
+    this.meterSplit = ctx.createChannelSplitter(2)
+    this.analyserL = ctx.createAnalyser()
+    this.analyserR = ctx.createAnalyser()
+    this.analyserL.fftSize = 2048
+    this.analyserR.fftSize = 2048
+    input.connect(this.meterSplit)
+    this.meterSplit.connect(this.analyserL, 0)
+    this.meterSplit.connect(this.analyserR, 1)
+  }
+
+  readMeter(): MeterReading {
+    if (!this.analyserL || !this.analyserR) return emptyMeter()
+    const left = new Float32Array(this.analyserL.fftSize)
+    const right = new Float32Array(this.analyserR.fftSize)
+    this.analyserL.getFloatTimeDomainData(left)
+    this.analyserR.getFloatTimeDomainData(right)
+    return meterFromChannels(left, right)
   }
 
   async captureMixedAudio(): Promise<MediaStreamTrack[]> {
@@ -605,6 +630,9 @@ export class MediaRuntime {
     this.reversed.clear()
     this.decodeJobs.clear()
     this.streamDest = null
+    this.analyserL = null
+    this.analyserR = null
+    this.meterSplit = null
     this.master = null
     this.limiter = null
     if (this.audioCtx) {
