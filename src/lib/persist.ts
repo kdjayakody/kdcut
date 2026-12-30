@@ -1,6 +1,7 @@
 import { PROJECT_HEIGHT, PROJECT_WIDTH } from '../types'
 import { clampFades, supportsVisualFade } from './fade'
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
+import { currentProjectId, historyKey, snapshotKey } from './projectCatalog'
 import type { MediaAsset, ProjectSnapshot, TimelineClip, TimelineMarker, Track } from '../types'
 
 const STORAGE_KEY = 'kdcut.project.v1'
@@ -33,9 +34,22 @@ export interface SavedProjectHistory {
   future: SavedHistoryEntry[]
 }
 
+function activeSnapshotKey(): string {
+  const id = currentProjectId()
+  return id ? snapshotKey(id) : STORAGE_KEY
+}
+
+function activeHistoryKey(): string {
+  const id = currentProjectId()
+  return id ? historyKey(id) : HISTORY_KEY
+}
+
 export function saveProjectSnapshot(snapshot: ProjectSnapshot): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+    const json = JSON.stringify(snapshot)
+    localStorage.setItem(STORAGE_KEY, json)
+    const id = currentProjectId()
+    if (id) localStorage.setItem(snapshotKey(id), json)
     return true
   } catch {
     return false
@@ -45,7 +59,7 @@ export function saveProjectSnapshot(snapshot: ProjectSnapshot): boolean {
 export function loadProjectSnapshot(): ProjectSnapshot | null {
   let raw: string | null = null
   try {
-    raw = localStorage.getItem(STORAGE_KEY)
+    raw = localStorage.getItem(activeSnapshotKey()) ?? localStorage.getItem(STORAGE_KEY)
   } catch {
     return null
   }
@@ -125,6 +139,8 @@ export function loadProjectSnapshot(): ProjectSnapshot | null {
 export function clearProjectSnapshot(): void {
   try {
     localStorage.removeItem(STORAGE_KEY)
+    const id = currentProjectId()
+    if (id) localStorage.removeItem(snapshotKey(id))
   } catch {
     // Ignore storage access errors.
   }
@@ -236,11 +252,14 @@ function boundHistory(entries: SavedHistoryEntry[]): SavedHistoryEntry[] {
 
 export function saveProjectHistory(history: SavedProjectHistory): boolean {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify({
+    const payload = JSON.stringify({
       version: 1,
       past: boundHistory(history.past),
       future: boundHistory(history.future),
-    }))
+    })
+    localStorage.setItem(HISTORY_KEY, payload)
+    const id = currentProjectId()
+    if (id) localStorage.setItem(historyKey(id), payload)
     return true
   } catch {
     return false
@@ -250,7 +269,7 @@ export function saveProjectHistory(history: SavedProjectHistory): boolean {
 export function loadProjectHistory(assetIds: Iterable<string> = []): SavedProjectHistory | null {
   let raw: string | null = null
   try {
-    raw = localStorage.getItem(HISTORY_KEY)
+    raw = localStorage.getItem(activeHistoryKey()) ?? localStorage.getItem(HISTORY_KEY)
   } catch {
     return null
   }
@@ -283,6 +302,8 @@ export function loadProjectHistory(assetIds: Iterable<string> = []): SavedProjec
 export function clearProjectHistory(): void {
   try {
     localStorage.removeItem(HISTORY_KEY)
+    const id = currentProjectId()
+    if (id) localStorage.removeItem(historyKey(id))
   } catch {
     // Ignore storage access errors.
   }
@@ -296,7 +317,8 @@ export async function rehydrateAssets(
   try {
     assets.forEach((asset, index) => {
       const stored = records[index]
-      if (stored) loaded.push({ ...asset, objectUrl: URL.createObjectURL(stored.blob) })
+      if (stored) loaded.push({ ...asset, objectUrl: URL.createObjectURL(stored.blob), offline: false })
+      else loaded.push({ ...asset, objectUrl: '', offline: true })
     })
     return loaded
   } catch (error) {

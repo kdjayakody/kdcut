@@ -36,7 +36,9 @@ async function loadImageSource(asset: MediaAsset): Promise<FrameSource | null> {
   try {
     const stored = await loadMediaBlob(asset.id)
     const blob = stored?.blob ?? await fetch(asset.objectUrl).then((response) => response.blob())
-    if (blob && typeof createImageBitmap === 'function') return await createImageBitmap(blob)
+    if (blob && typeof createImageBitmap === 'function') {
+      return await createImageBitmap(blob, { imageOrientation: 'from-image' })
+    }
   } catch {
     return null
   }

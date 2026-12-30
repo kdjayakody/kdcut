@@ -11,11 +11,13 @@ import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
 import { ExportDialog } from './ExportDialog'
 import { Icon } from './Icon'
 
-export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boolean; onShowHistory?: () => void; onShowUndoHistory?: () => void }) {
+export function Header({ phone, onShowHistory, onShowUndoHistory, onShowProjects }: { phone: boolean; onShowHistory?: () => void; onShowUndoHistory?: () => void; onShowProjects?: () => void }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [animationEstimates, setAnimationEstimates] = useState<{ gif: number | null; webp: number | null }>({ gif: null, webp: null })
   const menuContainerRef = useRef<HTMLDivElement>(null)
+  const projectMenuRef = useRef<HTMLDivElement>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
 
   const projectName = useProjectStore((state) => state.projectName)
@@ -39,6 +41,17 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   const setExportProgress = useProjectStore((state) => state.setExportProgress)
   const setBusyLabel = useProjectStore((state) => state.setBusyLabel)
   const setStatusMessage = useProjectStore((state) => state.setStatusMessage)
+  const exportPackage = useProjectStore((state) => state.exportPackage)
+  const importPackage = useProjectStore((state) => state.importPackage)
+  const saveProjectToFolder = useProjectStore((state) => state.saveProjectToFolder)
+  const openProjectFromFolder = useProjectStore((state) => state.openProjectFromFolder)
+  const renameProject = useProjectStore((state) => state.renameProject)
+  const duplicateProject = useProjectStore((state) => state.duplicateProject)
+  const exportTimelineOtio = useProjectStore((state) => state.exportTimelineOtio)
+  const exportTimelineEdl = useProjectStore((state) => state.exportTimelineEdl)
+  const importTimelineFile = useProjectStore((state) => state.importTimelineFile)
+  const saveCurrentAsTemplate = useProjectStore((state) => state.saveCurrentAsTemplate)
+  const storageMode = useProjectStore((state) => state.storageMode)
 
   const exporting = exportProgress !== null
   const disabled = exporting || Boolean(busyLabel)
@@ -56,6 +69,25 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
       }
     })
   }, [])
+
+  useEffect(() => {
+    if (!projectMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!projectMenuRef.current?.contains(event.target as Node)) setProjectMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setProjectMenuOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [projectMenuOpen])
 
   useEffect(() => {
     if (!menuVisible) return
@@ -337,6 +369,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
         <div className="brand-text">
           <h1>KDCut</h1>
           <span className="project-name">{projectName}</span>
+          <span className="project-storage">{storageMode === 'folder' ? 'Folder' : 'Browser'}</span>
         </div>
       </div>
       <div className="header-actions">
@@ -377,6 +410,53 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
             <option key={rate} value={rate}>{rate} fps</option>
           ))}
         </select>
+        {onShowProjects ? (
+          <button type="button" className="btn btn-quiet" data-testid="projects-home" onClick={onShowProjects}>
+            Projects
+          </button>
+        ) : null}
+        <div className="export-menu-wrapper" ref={projectMenuRef}>
+          <button
+            type="button"
+            className="btn btn-quiet"
+            data-testid="project-menu-button"
+            aria-haspopup="menu"
+            aria-expanded={projectMenuOpen}
+            onClick={() => setProjectMenuOpen((open) => !open)}
+          >
+            Project
+          </button>
+          {projectMenuOpen ? (
+            <div className="export-menu" role="menu" aria-label="Project actions" data-testid="project-menu">
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); renameProject(window.prompt('Project name', projectName) || projectName) }}>Rename</button>
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); void duplicateProject() }}>Duplicate</button>
+              <button type="button" className="export-menu-item" role="menuitem" data-testid="export-package" onClick={() => { setProjectMenuOpen(false); void exportPackage() }}>Export .kdcut package</button>
+              <label className="export-menu-item" role="menuitem">
+                Import .kdcut package
+                <input type="file" accept=".kdcut,application/zip" hidden onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void importPackage(file)
+                  event.target.value = ''
+                  setProjectMenuOpen(false)
+                }} />
+              </label>
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); void saveProjectToFolder() }}>Save project to folder…</button>
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); void openProjectFromFolder() }}>Open project from folder…</button>
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); exportTimelineOtio() }}>Export OpenTimelineIO</button>
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); exportTimelineEdl() }}>Export CMX 3600 EDL</button>
+              <label className="export-menu-item" role="menuitem">
+                Import timeline
+                <input type="file" accept=".otio,.edl,application/json,text/plain" hidden onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void importTimelineFile(file)
+                  event.target.value = ''
+                  setProjectMenuOpen(false)
+                }} />
+              </label>
+              <button type="button" className="export-menu-item" role="menuitem" onClick={() => { setProjectMenuOpen(false); saveCurrentAsTemplate(window.prompt('Template name', projectName) || projectName) }}>Save as template</button>
+            </div>
+          ) : null}
+        </div>
         {onShowUndoHistory ? (
           <button type="button" className="btn btn-quiet" data-testid="undo-history" onClick={onShowUndoHistory}>
             Edits

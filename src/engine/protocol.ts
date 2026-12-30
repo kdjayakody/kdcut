@@ -71,6 +71,15 @@ export type EngineCommand =
   | { v: 1; type: 'AddTransition'; transition: import('../types').TimelineTransition }
   | { v: 1; type: 'UpdateTransition'; id: string; patch: Partial<import('../types').TimelineTransition> }
   | { v: 1; type: 'DeleteTransition'; id: string }
+  | {
+      v: 1
+      type: 'ReplaceClipMedia'
+      clipId: string
+      assetId: string
+      name: string
+      kind: TimelineClip['kind']
+      sourceDuration: number | null
+    }
 
 export type EngineQuery =
   | { v: 1; type: 'TimelineSnapshot' }

@@ -1053,6 +1053,13 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
             { id: 'copy-attrs', label: 'Copy attributes', onSelect: () => copyAttributes() },
             { id: 'paste-attrs', label: 'Paste attributes', onSelect: () => pasteAttributes() },
             { id: 'reverse', label: 'Reverse clip', onSelect: () => reverseSelected() },
+            { id: 'replace-media', label: 'Replace media…', onSelect: () => {
+              const clip = useProjectStore.getState().clips.find((item) => item.id === menu.clipId)
+              const assets = useProjectStore.getState().assets.filter((asset) => asset.kind === clip?.kind || (clip?.kind === 'video' && asset.kind === 'image'))
+              const name = window.prompt(`Replace with media name:\n${assets.map((asset) => asset.name).join('\n')}`)
+              const match = assets.find((asset) => asset.name === name)
+              if (clip && match) void useProjectStore.getState().replaceClipMedia(clip.id, match.id)
+            } },
           ] : menu.time < 0 ? [
             { id: 'move-track-up', label: 'Move track up', onSelect: () => moveTrack(menu.trackId, -1) },
             { id: 'move-track-down', label: 'Move track down', onSelect: () => moveTrack(menu.trackId, 1) },

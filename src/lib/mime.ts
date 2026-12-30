@@ -1,9 +1,9 @@
 const VIDEO_EXT = ['.mp4', '.webm', '.mov', '.m4v']
 const AUDIO_EXT = ['.mp3', '.wav', '.ogg', '.m4a', '.aac']
-const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif']
+const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.heic', '.heif', '.hif']
 
 export const ACCEPT_MEDIA =
-  'video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav,audio/ogg,audio/mp3,image/png,image/jpeg,image/webp,.mp4,.webm,.mov,.mp3,.wav,.ogg,.png,.jpg,.jpeg,.webp'
+  'video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav,audio/ogg,audio/mp3,image/png,image/jpeg,image/webp,image/heic,image/heif,.mp4,.webm,.mov,.mp3,.wav,.ogg,.png,.jpg,.jpeg,.webp,.heic,.heif'
 
 export function detectKind(file: File): 'video' | 'audio' | 'image' | null {
   const name = file.name.toLowerCase()

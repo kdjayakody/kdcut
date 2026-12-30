@@ -116,6 +116,7 @@ describe('wasm differential parity', () => {
           { v: 1, type: 'SetInOut', inPoint: r3(rnd() * 3), outPoint: r3(4 + rnd() * 3) },
           { v: 1, type: 'LinkClips', ids, linkGroupId: 'lg' },
           { v: 1, type: 'PasteAttributes', ids: [id], attributes: { opacity: r3(rnd()), fadeIn: r3(rnd()) } },
+          { v: 1, type: 'ReplaceClipMedia', clipId: id, assetId: 'asset_new', name: 'replacement.mp4', kind: 'video', sourceDuration: src() },
           {
             v: 1,
             type: 'InsertClip',

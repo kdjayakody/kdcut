@@ -78,14 +78,23 @@ export function buildMediaInfo(asset: MediaAsset): MediaInfoRow[] {
     rows.push({ label: 'Resolution', value: formatResolution(asset) })
   }
   if (asset.kind === 'video') {
-    rows.push({ label: 'Frame rate', value: UNKNOWN })
-    rows.push({ label: 'Video codec', value: parseCodecs(asset.mimeType).video })
+    const fps = asset.frameRate
+    const fpsLabel = fps === undefined || !Number.isFinite(fps)
+      ? UNKNOWN
+      : `${fps}${asset.frameRateApprox ? ' approx.' : ''} fps`
+    rows.push({ label: 'Frame rate', value: fpsLabel })
+    rows.push({ label: 'Video codec', value: asset.videoCodec || parseCodecs(asset.mimeType).video })
   }
   if (asset.kind !== 'image') {
-    rows.push({ label: 'Audio codec', value: parseCodecs(asset.mimeType).audio })
+    rows.push({ label: 'Audio codec', value: asset.audioCodec || parseCodecs(asset.mimeType).audio })
   }
   if (asset.kind === 'audio' || asset.kind === 'video') {
-    if (asset.kind === 'audio') rows.push({ label: 'Sample rate', value: UNKNOWN })
+    if (asset.kind === 'audio') {
+      rows.push({
+        label: 'Sample rate',
+        value: asset.sampleRate === undefined ? UNKNOWN : `${asset.sampleRate} Hz`,
+      })
+    }
     rows.push({
       label: 'Channels',
       value: asset.channelCount === undefined ? UNKNOWN : String(asset.channelCount),

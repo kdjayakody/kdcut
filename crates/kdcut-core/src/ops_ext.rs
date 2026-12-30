@@ -1066,6 +1066,68 @@ pub fn normalize_frames(state: &TimelineState) -> TimelineState {
     next
 }
 
+pub fn replace_clip_media(
+    state: &TimelineState,
+    clip_id: &str,
+    asset_id: &str,
+    name: &str,
+    kind: ClipKind,
+    source_duration: Option<f64>,
+) -> Result<(TimelineState, Option<String>), OpError> {
+    if clip_locked(state, clip_id) {
+        return Err(OpError {
+            message: "Track is locked".into(),
+        });
+    }
+    let Some(clip) = state.clips.iter().find(|item| item.id == clip_id) else {
+        return Err(OpError {
+            message: "Clip not found".into(),
+        });
+    };
+    if matches!(clip.kind, ClipKind::Text | ClipKind::Generated) {
+        return Err(OpError {
+            message: "This clip has no media to replace".into(),
+        });
+    }
+    let mut next_clip = clip.clone();
+    next_clip.asset_id = Some(asset_id.to_string());
+    next_clip.name = name.to_string();
+    next_clip.kind = kind;
+    let mut message = None;
+    if !matches!(kind, ClipKind::Image) {
+        if let Some(source) = source_duration {
+            if source.is_finite() && source > 0.0 {
+                let speed = crate::ops::clip_speed(&next_clip);
+                let available = ((source - next_clip.trim_in) / speed).max(0.0);
+                if available + 1e-9 < next_clip.duration {
+                    if available < min_duration(state) {
+                        return Err(OpError {
+                            message: "The new media is shorter than this clip".into(),
+                        });
+                    }
+                    next_clip.duration = available;
+                    next_clip.trim_out = next_clip.trim_in + available * speed;
+                    message =
+                        Some("Replaced media and shortened the clip to fit the new source".into());
+                }
+            }
+        }
+    }
+    let mut next = state.clone();
+    next.clips = next
+        .clips
+        .into_iter()
+        .map(|item| {
+            if item.id == clip_id {
+                next_clip.clone()
+            } else {
+                item
+            }
+        })
+        .collect();
+    Ok((next, message))
+}
+
 pub fn clip_locked(state: &TimelineState, clip_id: &str) -> bool {
     state
         .clips

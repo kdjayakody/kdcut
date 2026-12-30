@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { loadMediaBlob } from './idb'
+import { loadMediaBlob } from './mediaStore'
 import { rehydrateAssets } from './persist'
 
-vi.mock('./idb', () => ({ loadMediaBlob: vi.fn() }))
+vi.mock('./mediaStore', () => ({ loadMediaBlob: vi.fn() }))
 afterEach(() => {
   vi.restoreAllMocks()
   vi.mocked(loadMediaBlob).mockReset()
@@ -36,7 +36,9 @@ it('keeps successful URLs in order across a missing asset', async () => {
   vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:a').mockReturnValueOnce('blob:c')
   const revoke = vi.spyOn(URL, 'revokeObjectURL')
   expect(await rehydrateAssets(assets)).toEqual([
-    { ...assets[0], objectUrl: 'blob:a' }, { ...assets[2], objectUrl: 'blob:c' },
+    { ...assets[0], objectUrl: 'blob:a', offline: false },
+    { ...assets[1], objectUrl: '', offline: true },
+    { ...assets[2], objectUrl: 'blob:c', offline: false },
   ])
   expect(revoke).not.toHaveBeenCalled()
 })

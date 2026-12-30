@@ -19,7 +19,22 @@ import { copyClipAttributes, type ClipAttributes } from '../lib/clipAttrs'
 import { normalizeClipTimes, normalizeFrameRate, snapToFrame } from '../lib/frames'
 import { clamp, snapTime } from '../lib/time'
 import { generateToneWav } from '../lib/wav'
-import { clearMediaBlobs, deleteMediaBlob } from '../lib/idb'
+import { clearMediaBlobs, deleteMediaBlob, loadMediaBlob, saveMediaBlob } from '../lib/mediaStore'
+import { migrateIdbMediaToOpfs } from '../lib/mediaStore'
+import { importWouldExceedQuota, persistAlreadyAsked, quotaErrorMessage, requestPersistentStorage } from '../lib/storageQuota'
+import { unusedAssets } from '../lib/unusedMedia'
+import {
+  currentProjectId,
+  loadCatalog,
+  migrateLegacyProject,
+  removeProjectRecord,
+  setCurrentProjectId,
+  upsertProject,
+} from '../lib/projectCatalog'
+import { exportProjectPackage, folderApiAvailable, importProjectPackage, readProjectFolder, saveDirectoryHandle, writeProjectFolder, ensureDirectoryPermission, loadDirectoryHandle } from '../lib/projectPackage'
+import { downloadBlob } from '../lib/exportTimeline'
+import { exportEdl, exportOtio, importEdl, importOtio, summarizeUnsupported } from '../lib/otio'
+import { listTemplates, saveTemplate, templateFromSnapshot } from '../lib/templates'
 import { applyEngineCommand, queryEngine } from '../engine/core'
 import { pruneTransitions } from '../lib/transitions'
 import type { TimelineTransition } from '../types'
@@ -33,6 +48,7 @@ import {
   PROJECT_HEIGHT,
   PROJECT_WIDTH,
   type MediaAsset,
+  type MediaFolder,
   type ProjectSnapshot,
   type TimelineClip,
   type TimelineMarker,
@@ -186,6 +202,9 @@ interface EditorState {
   width: number
   height: number
   assets: MediaAsset[]
+  folders: MediaFolder[]
+  projectId: string | null
+  storageMode: 'browser' | 'folder'
   tracks: Track[]
   clips: TimelineClip[]
   clipboard: TimelineClip[]
@@ -321,6 +340,29 @@ interface EditorState {
   setBusyLabel: (label: string | null) => void
   setExportProgress: (progress: number | null) => void
   setStatusMessage: (message: string | null) => void
+  createProject: (name?: string) => Promise<void>
+  openProject: (id: string) => Promise<void>
+  renameProject: (name: string) => void
+  duplicateProject: () => Promise<void>
+  deleteProject: (id: string) => Promise<void>
+  exportPackage: () => Promise<void>
+  importPackage: (file: File) => Promise<void>
+  saveProjectToFolder: () => Promise<void>
+  openProjectFromFolder: () => Promise<void>
+  relinkAsset: (assetId: string, file: File) => Promise<void>
+  relinkFromFolder: () => Promise<void>
+  replaceClipMedia: (clipId: string, assetId: string) => Promise<void>
+  addSelectedAssets: (assetIds: string[], atPlayhead?: boolean) => void
+  createFolder: (name: string) => void
+  renameFolder: (id: string, name: string) => void
+  deleteFolder: (id: string) => void
+  moveAssetToFolder: (assetId: string, folderId: string | null) => void
+  removeUnusedMedia: () => Promise<void>
+  exportTimelineOtio: () => void
+  exportTimelineEdl: () => void
+  importTimelineFile: (file: File) => Promise<void>
+  applyTemplate: (templateId: string) => Promise<void>
+  saveCurrentAsTemplate: (name: string) => void
 }
 
 function snapshotFromState(state: EditorState): ProjectSnapshot {
@@ -332,6 +374,7 @@ function snapshotFromState(state: EditorState): ProjectSnapshot {
     assets: state.assets.map(({ objectUrl: _objectUrl, ...asset }) => asset),
     clips: state.clips,
     tracks: state.tracks,
+    folders: state.folders,
     markers: state.markers,
     transitions: state.transitions,
     frameRate: state.frameRate,
@@ -411,6 +454,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   width: PROJECT_WIDTH,
   height: PROJECT_HEIGHT,
   assets: [],
+  folders: [],
+  projectId: null,
+  storageMode: 'browser',
   tracks: DEFAULT_TRACKS,
   clips: [],
   clipboard: [],
@@ -693,6 +739,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (get().busyLabel) return
     const list = Array.from(files)
     if (list.length === 0) return
+    const extra = list.reduce((sum, file) => sum + file.size, 0)
+    const quotaWarning = await importWouldExceedQuota(extra)
+    if (quotaWarning && !window.confirm(`${quotaWarning} Import anyway?`)) return
     set({ busyLabel: 'Importing media…', statusMessage: null })
     const imported: MediaAsset[] = []
     try {
@@ -716,11 +765,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         URL.revokeObjectURL(asset.objectUrl)
         await deleteMediaBlob(asset.id).catch(() => undefined)
       }
-      const message = error instanceof Error ? error.message : 'Import failed'
+      const message = quotaErrorMessage(error) ?? (error instanceof Error ? error.message : 'Import failed')
       set({ statusMessage: message })
     } finally {
       set({ busyLabel: null })
       get().persist()
+      if (!persistAlreadyAsked()) {
+        const granted = await requestPersistentStorage()
+        set({ statusMessage: granted ? 'Persistent storage granted' : get().statusMessage })
+      }
     }
   },
 
@@ -733,7 +786,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       ? selected.id
       : fallback
     const start = nextStartOnTrack(get().clips, trackId)
-    const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : asset.duration
+    const sourceIn = get().sourceAssetId === assetId ? get().sourceIn : 0
+    const sourceOut = get().sourceAssetId === assetId && get().sourceOut != null ? get().sourceOut! : asset.duration
+    const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : Math.max(MIN_CLIP_DURATION, sourceOut - sourceIn)
     const clip: TimelineClip = {
       id: createId('clip'),
       trackId,
@@ -742,8 +797,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       name: asset.name,
       start,
       duration,
-      trimIn: 0,
-      trimOut: duration,
+      trimIn: asset.kind === 'image' ? 0 : sourceIn,
+      trimOut: asset.kind === 'image' ? duration : sourceIn + duration,
       volume: 1,
       opacity: 1,
     }
@@ -1834,7 +1889,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         videoBlob = null
       }
 
-      await get().resetProject()
+      await get().createProject('Sample project')
       const audioAsset = await importMediaBlob(audioBlob, 'sample-tone.wav', 'audio')
 
       let videoAsset: MediaAsset | null = null
@@ -1984,18 +2039,24 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   hydrate: async () => {
+    await migrateIdbMediaToOpfs().catch(() => 0)
+    migrateLegacyProject(() => createId('project'))
     const snapshot = loadProjectSnapshot()
     if (!snapshot) {
-      set({ hydrated: true })
+      set({ hydrated: true, projectId: currentProjectId() })
       return
     }
     const assets = await rehydrateAssets(snapshot.assets)
     const history = loadProjectHistory(assets.map((asset) => asset.id))
+    const record = loadCatalog().find((item) => item.id === currentProjectId())
     set({
       projectName: snapshot.projectName,
       width: snapshot.width,
       height: snapshot.height,
       assets,
+      folders: snapshot.folders ?? [],
+      projectId: currentProjectId(),
+      storageMode: record?.storage ?? 'browser',
       clips: snapshot.clips
         .filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text')
         .map((clip) => normalizeClipTimes(clip, normalizeFrameRate(snapshot.frameRate))),
@@ -2014,7 +2075,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       zoomMode: snapshot.zoomMode ?? 'initial',
       timelineScrollLeft: snapshot.timelineScrollLeft ?? 0,
       hydrated: true,
-      statusMessage: assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,
+      statusMessage: assets.some((asset) => asset.offline)
+        ? 'Some media is offline. Relink the missing files.'
+        : assets.length > 0 || snapshot.clips.length > 0 ? 'Restored local project' : null,
     })
   },
 
@@ -2034,13 +2097,36 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
 
   persist: () => {
+    const state = get()
+    let projectId = state.projectId
+    if (!projectId) {
+      projectId = createId('project')
+      setCurrentProjectId(projectId)
+      set({ projectId })
+    }
     const snapshot = snapshotFromState(get())
     const saved = saveProjectSnapshot(snapshot)
     if (saved) {
       saveProjectHistory(historyFromState(get()))
       void writeRecoverySnapshot(snapshot)
+      upsertProject({
+        id: projectId,
+        name: snapshot.projectName,
+        updatedAt: Date.now(),
+        storage: get().storageMode,
+      })
     }
     set({ saveFailed: !saved })
+    if (get().storageMode === 'folder' && projectId) {
+      void loadDirectoryHandle(projectId).then(async (handle) => {
+        if (!handle) return
+        if (!(await ensureDirectoryPermission(handle))) {
+          set({ statusMessage: 'Allow folder access to keep saving this project to disk.' })
+          return
+        }
+        await writeProjectFolder(handle, snapshotFromState(get()))
+      }).catch(() => undefined)
+    }
   },
 
   restoreSnapshot: async (snapshot) => {
@@ -2050,6 +2136,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       width: snapshot.width,
       height: snapshot.height,
       assets,
+      folders: snapshot.folders ?? [],
       clips: snapshot.clips.filter((clip) => !clip.assetId || assets.some((asset) => asset.id === clip.assetId) || clip.kind === 'generated' || clip.kind === 'text'),
       markers: snapshot.markers ?? [],
       transitions: pruneTransitions(snapshot.transitions, snapshot.clips),
@@ -2087,4 +2174,324 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   setBusyLabel: (busyLabel) => set({ busyLabel }),
   setExportProgress: (exportProgress) => set({ exportProgress }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
+
+  createProject: async (name = 'Untitled project') => {
+    get().persist()
+    const id = createId('project')
+    setCurrentProjectId(id)
+    mediaRuntime.dispose()
+    for (const asset of get().assets) URL.revokeObjectURL(asset.objectUrl)
+    set({
+      projectId: id,
+      projectName: name,
+      width: PROJECT_WIDTH,
+      height: PROJECT_HEIGHT,
+      assets: [],
+      folders: [],
+      clips: [],
+      markers: [],
+      transitions: [],
+      past: [],
+      future: [],
+      tracks: DEFAULT_TRACKS,
+      selectedClipId: null,
+      selectedClipIds: [],
+      playhead: 0,
+      playing: false,
+      storageMode: 'browser',
+    })
+    get().persist()
+  },
+
+  openProject: async (id) => {
+    get().persist()
+    setCurrentProjectId(id)
+    mediaRuntime.dispose()
+    for (const asset of get().assets) URL.revokeObjectURL(asset.objectUrl)
+    set({ hydrated: false })
+    await get().hydrate()
+  },
+
+  renameProject: (name) => {
+    const next = name.trim() || 'Untitled project'
+    set({ projectName: next })
+    get().persist()
+  },
+
+  duplicateProject: async () => {
+    const snapshot = snapshotFromState(get())
+    await get().createProject(`${snapshot.projectName} copy`)
+    for (const asset of snapshot.assets) {
+      const stored = await loadMediaBlob(asset.id)
+      if (!stored) continue
+      const copyId = createId('asset')
+      await saveMediaBlob({ id: copyId, blob: stored.blob, name: stored.name, mimeType: stored.mimeType })
+      snapshot.assets = snapshot.assets.map((item) => item.id === asset.id ? { ...item, id: copyId } : item)
+      snapshot.clips = snapshot.clips.map((clip) => clip.assetId === asset.id ? { ...clip, assetId: copyId } : clip)
+    }
+    await get().restoreSnapshot(snapshot)
+    set({ projectName: `${snapshot.projectName} copy` })
+    get().persist()
+  },
+
+  deleteProject: async (id) => {
+    const opening = get().projectId === id
+    const snapshot = opening ? snapshotFromState(get()) : null
+    removeProjectRecord(id)
+    if (snapshot) {
+      const remaining = loadCatalog()
+      const stillUsed = new Set<string>()
+      for (const record of remaining) {
+        setCurrentProjectId(record.id)
+        const other = loadProjectSnapshot()
+        for (const asset of other?.assets ?? []) stillUsed.add(asset.id)
+      }
+      for (const asset of snapshot.assets) {
+        if (!stillUsed.has(asset.id)) await deleteMediaBlob(asset.id).catch(() => undefined)
+      }
+    }
+    if (opening) {
+      const next = loadCatalog()[0]
+      if (next) await get().openProject(next.id)
+      else await get().createProject()
+    }
+  },
+
+  exportPackage: async () => {
+    const blob = await exportProjectPackage(snapshotFromState(get()))
+    downloadBlob(blob, `${get().projectName.replace(/\s+/g, '-') || 'project'}.kdcut`)
+    set({ statusMessage: 'Exported project package' })
+  },
+
+  importPackage: async (file) => {
+    try {
+      const { snapshot, missing } = await importProjectPackage(file)
+      await get().createProject(snapshot.projectName)
+      await get().restoreSnapshot(snapshot)
+      set({ statusMessage: missing.length ? `Imported with ${missing.length} missing media file(s)` : 'Imported project package' })
+    } catch (error) {
+      set({ statusMessage: error instanceof Error ? error.message : 'Could not import this package' })
+    }
+  },
+
+  saveProjectToFolder: async () => {
+    if (!folderApiAvailable() || !window.showDirectoryPicker) {
+      set({ statusMessage: 'This browser keeps projects in local storage.' })
+      return
+    }
+    try {
+      const handle = await window.showDirectoryPicker({ mode: 'readwrite' })
+      const id = get().projectId ?? createId('project')
+      await saveDirectoryHandle(id, handle)
+      set({ projectId: id, storageMode: 'folder' })
+      await writeProjectFolder(handle, snapshotFromState(get()))
+      get().persist()
+      set({ statusMessage: 'Saving this project to the chosen folder' })
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      set({ statusMessage: 'Could not save the project to that folder' })
+    }
+  },
+
+  openProjectFromFolder: async () => {
+    if (!folderApiAvailable() || !window.showDirectoryPicker) {
+      set({ statusMessage: 'This browser cannot open a project folder.' })
+      return
+    }
+    try {
+      const handle = await window.showDirectoryPicker({ mode: 'readwrite' })
+      const { snapshot, missing } = await readProjectFolder(handle)
+      await get().createProject(snapshot.projectName)
+      const id = get().projectId
+      if (id) await saveDirectoryHandle(id, handle)
+      set({ storageMode: 'folder' })
+      await get().restoreSnapshot(snapshot)
+      set({ statusMessage: missing.length ? 'Opened folder project with missing media' : 'Opened project from folder' })
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      set({ statusMessage: error instanceof Error ? error.message : 'Could not open that folder' })
+    }
+  },
+
+  relinkAsset: async (assetId, file) => {
+    const asset = get().assets.find((item) => item.id === assetId)
+    if (!asset) return
+    const imported = await importMediaFile(file)
+    if (imported.kind !== asset.kind) {
+      URL.revokeObjectURL(imported.objectUrl)
+      await deleteMediaBlob(imported.id)
+      set({ statusMessage: 'That file is a different media type.' })
+      return
+    }
+    if (asset.kind !== 'image' && Math.abs(imported.duration - asset.duration) > 0.35) {
+      URL.revokeObjectURL(imported.objectUrl)
+      await deleteMediaBlob(imported.id)
+      set({ statusMessage: 'That file duration does not match the missing media.' })
+      return
+    }
+    const stored = await loadMediaBlob(imported.id)
+    if (stored) await saveMediaBlob({ ...stored, id: assetId })
+    await deleteMediaBlob(imported.id)
+    URL.revokeObjectURL(imported.objectUrl)
+    URL.revokeObjectURL(asset.objectUrl)
+    const blob = (await loadMediaBlob(assetId))?.blob
+    if (!blob) return
+    set({
+      assets: get().assets.map((item) => item.id === assetId
+        ? { ...item, objectUrl: URL.createObjectURL(blob), offline: false, duration: imported.duration, width: imported.width, height: imported.height }
+        : item),
+      statusMessage: `Relinked ${asset.name}`,
+    })
+    get().persist()
+  },
+
+  relinkFromFolder: async () => {
+    if (!window.showDirectoryPicker) {
+      set({ statusMessage: 'Choose Relink media on each offline item.' })
+      return
+    }
+    const dir = await window.showDirectoryPicker()
+    const missing = get().assets.filter((asset) => asset.offline)
+    for (const asset of missing) {
+      try {
+        const file = await (await dir.getFileHandle(asset.name)).getFile()
+        await get().relinkAsset(asset.id, file)
+      } catch {
+        // Leave unmatched files offline.
+      }
+    }
+  },
+
+  replaceClipMedia: async (clipId, assetId) => {
+    const clip = get().clips.find((item) => item.id === clipId)
+    const asset = get().assets.find((item) => item.id === assetId)
+    if (!clip || !asset) return
+    const applied = applyEngineCommand(engineState(get()), {
+      v: 1,
+      type: 'ReplaceClipMedia',
+      clipId,
+      assetId,
+      name: asset.name,
+      kind: asset.kind,
+      sourceDuration: asset.kind === 'image' ? null : asset.duration,
+    })
+    if (!applied.ok) {
+      set({ statusMessage: applied.error })
+      return
+    }
+    set((state) => ({
+      clips: applied.timeline.clips,
+      past: appendHistory(state.past, cloneClips(state.clips)),
+      future: [],
+      statusMessage: applied.message,
+    }))
+    get().persist()
+  },
+
+  addSelectedAssets: (assetIds, atPlayhead = false) => {
+    if (assetIds.length === 0) return
+    const before = cloneClips(get().clips)
+    for (const assetId of assetIds) {
+      const asset = get().assets.find((item) => item.id === assetId)
+      if (!asset || asset.offline) continue
+      if (atPlayhead) get().insertAsset(assetId, 'insert')
+      else get().addAssetToTimeline(assetId)
+    }
+    set((state) => ({
+      past: [...state.past.slice(0, Math.max(0, state.past.length - assetIds.length)), before],
+      future: [],
+      statusMessage: `Added ${assetIds.length} item${assetIds.length === 1 ? '' : 's'} to the timeline`,
+    }))
+    get().persist()
+  },
+
+  createFolder: (name) => {
+    const folder = { id: createId('folder'), name: name.trim() || 'Folder' }
+    set({ folders: [...get().folders, folder] })
+    get().persist()
+  },
+
+  renameFolder: (id, name) => {
+    set({ folders: get().folders.map((folder) => folder.id === id ? { ...folder, name: name.trim() || folder.name } : folder) })
+    get().persist()
+  },
+
+  deleteFolder: (id) => {
+    set({
+      folders: get().folders.filter((folder) => folder.id !== id),
+      assets: get().assets.map((asset) => asset.folderId === id ? { ...asset, folderId: undefined } : asset),
+    })
+    get().persist()
+  },
+
+  moveAssetToFolder: (assetId, folderId) => {
+    set({
+      assets: get().assets.map((asset) => asset.id === assetId ? { ...asset, folderId: folderId ?? undefined } : asset),
+    })
+    get().persist()
+  },
+
+  removeUnusedMedia: async () => {
+    const unused = unusedAssets(get().assets, get().clips)
+    if (unused.length === 0) {
+      set({ statusMessage: 'Every media item is used on the timeline.' })
+      return
+    }
+    if (!window.confirm(`Remove ${unused.length} unused media item(s)? This cannot be undone.`)) return
+    for (const asset of unused) {
+      URL.revokeObjectURL(asset.objectUrl)
+      await deleteMediaBlob(asset.id).catch(() => undefined)
+    }
+    const ids = new Set(unused.map((asset) => asset.id))
+    set({ assets: get().assets.filter((asset) => !ids.has(asset.id)), statusMessage: 'Removed unused media' })
+    get().persist()
+  },
+
+  exportTimelineOtio: () => {
+    const snapshot = snapshotFromState(get())
+    const summary = summarizeUnsupported(snapshot)
+    if (summary.unsupported.length > 0 && !window.confirm(`This export cannot keep: ${summary.unsupported.join(', ')}. Continue?`)) return
+    downloadBlob(new Blob([exportOtio(snapshot)], { type: 'application/json' }), `${get().projectName || 'timeline'}.otio`)
+  },
+
+  exportTimelineEdl: () => {
+    const snapshot = snapshotFromState(get())
+    const summary = summarizeUnsupported(snapshot)
+    if (summary.unsupported.length > 0 && !window.confirm(`This EDL cannot keep: ${summary.unsupported.join(', ')}. Continue?`)) return
+    downloadBlob(new Blob([exportEdl(snapshot)], { type: 'text/plain' }), `${get().projectName || 'timeline'}.edl`)
+  },
+
+  importTimelineFile: async (file) => {
+    try {
+      const text = await file.text()
+      const imported = file.name.toLowerCase().endsWith('.edl')
+        ? { snapshot: importEdl(text, get().frameRate), mediaNames: [] as string[] }
+        : importOtio(text)
+      await get().createProject(imported.snapshot.projectName)
+      await get().restoreSnapshot(imported.snapshot)
+      set({ statusMessage: 'Imported timeline. Relink media files if they are offline.' })
+    } catch (error) {
+      set({ statusMessage: error instanceof Error ? error.message : 'Could not import this timeline' })
+    }
+  },
+
+  applyTemplate: async (templateId) => {
+    const template = listTemplates().find((item) => item.id === templateId)
+    if (!template) return
+    await get().createProject(template.name)
+    set({
+      width: template.width,
+      height: template.height,
+      frameRate: template.frameRate,
+      tracks: template.tracks,
+      clips: template.clips.map((clip) => ({ ...clip, id: createId('clip') })),
+      markers: template.markers ?? [],
+    })
+    get().persist()
+  },
+
+  saveCurrentAsTemplate: (name) => {
+    saveTemplate(templateFromSnapshot(snapshotFromState(get()), name))
+    set({ statusMessage: 'Saved template on this device' })
+  },
 }))

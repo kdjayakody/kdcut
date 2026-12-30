@@ -454,6 +454,24 @@ export function Inspector({ onClose, onShowUndoHistory }: { onClose?: () => void
               </div>
             </div>
             {asset ? <MediaInfo key={asset.id} asset={asset} /> : null}
+            {clip.kind !== 'text' && clip.kind !== 'generated' ? (
+              <label className="field">
+                Replace media…
+                <select
+                  aria-label="Replace media"
+                  defaultValue=""
+                  onChange={(event) => {
+                    if (event.target.value) void useProjectStore.getState().replaceClipMedia(clip.id, event.target.value)
+                    event.target.value = ''
+                  }}
+                >
+                  <option value="">Choose a Media Bin item</option>
+                  {useProjectStore.getState().assets.filter((item) => item.kind === clip.kind || (clip.kind === 'video' && item.kind === 'image')).map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {clip.kind === 'text' ? (
               <section className="group">
                 <label className="field" htmlFor="text-content">
