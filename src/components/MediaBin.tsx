@@ -180,11 +180,6 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
                   {KIND_NAMES[asset.kind]}
                   {asset.kind === 'image' ? '' : `, ${formatDuration(asset.duration)}`}
                 </div>
-                <div className="asset-edit-actions">
-                  <button type="button" className="btn btn-quiet" data-testid={`insert-${asset.id}`} onClick={() => insertAsset(asset.id, 'insert')}>Insert</button>
-                  <button type="button" className="btn btn-quiet" data-testid={`overwrite-${asset.id}`} onClick={() => insertAsset(asset.id, 'overwrite')}>Overwrite</button>
-                  <button type="button" className="btn btn-quiet" data-testid={`append-${asset.id}`} onClick={() => insertAsset(asset.id, 'append')}>Append</button>
-                </div>
               </div>
               <button
                 type="button"
@@ -195,6 +190,11 @@ export function MediaBin({ onSampleLoaded, onClose, searchRef }: MediaBinProps =
               >
                 <Icon name="plus" />
               </button>
+              <div className="asset-edit-actions">
+                <button type="button" className="btn btn-quiet" data-testid={`insert-${asset.id}`} onClick={() => insertAsset(asset.id, 'insert')}>Insert</button>
+                <button type="button" className="btn btn-quiet" data-testid={`overwrite-${asset.id}`} onClick={() => insertAsset(asset.id, 'overwrite')}>Overwrite</button>
+                <button type="button" className="btn btn-quiet" data-testid={`append-${asset.id}`} onClick={() => insertAsset(asset.id, 'append')}>Append</button>
+              </div>
             </div>
           ))
         )}

@@ -68,6 +68,12 @@ export function trackLabelText(name: string, mode: LayoutMode): string {
   return name.trim().split(/\s+/)[0] || name
 }
 
+/** Keep a marker fully to the right of the sticky track header. */
+export function markerLeftPx(time: number, pxPerSecond: number, labelWidth: number, markerWidth: number): number {
+  const centered = labelWidth + time * pxPerSecond - markerWidth / 2
+  return Math.max(labelWidth, centered)
+}
+
 const WHEEL_LINE_PX = 40
 
 /**

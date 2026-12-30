@@ -27,6 +27,20 @@ test('touch editing enlarges clip handles and keeps the page from scrolling side
   assert.match(css, /overflow-x:\s*hidden/)
 })
 
+test('desktop media cards keep Insert, Overwrite and Append on one full-width row', () => {
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  assert.match(css, /\.asset-edit-actions\s*{[^}]*flex-wrap:\s*nowrap/)
+  assert.match(css, /\.asset-edit-actions\s*{[^}]*grid-column:\s*1 \/ -1/)
+})
+
+test('phone transport stays on two rows and the timeline toolbar wraps instead of scrolling', () => {
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  assert.match(css, /\.app-shell\[data-layout="phone"\] \.transport-buttons\s*{[^}]*grid-column:\s*2/)
+  assert.match(css, /\.app-shell\[data-layout="phone"\] \.timeline-toolbar\s*{[^}]*flex-wrap:\s*wrap/)
+  assert.match(css, /\.app-shell\[data-layout="tablet"\] \.timeline-toolbar\s*{[^}]*flex-wrap:\s*wrap/)
+  assert.match(css, /@container\s*\(max-width:\s*900px\)/)
+})
+
 test('media filters use equal columns and wrap into two balanced rows on narrow panels', () => {
   const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
   assert.match(css, /\.media-find\s*{[^}]*container-type:\s*inline-size/)

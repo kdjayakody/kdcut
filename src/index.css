@@ -444,7 +444,7 @@ input[type="range"]::-moz-range-thumb {
 .asset-card {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 8px 10px;
   align-items: center;
   padding: 6px;
   border-radius: var(--radius);
@@ -575,6 +575,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .field input:not([type="range"]):not([type="checkbox"]),
+.field select,
 .field textarea {
   width: 100%;
   min-height: var(--control);
@@ -925,7 +926,7 @@ input[type="range"]::-moz-range-thumb {
 
 /* The toolbar drops labels, then the slider, then the zoom steps (pinch still
    works), so every remaining control fits without scrolling. */
-@container (max-width: 760px) {
+@container (max-width: 900px) {
   .btn-label,
   .shortcuts-button {
     display: none;
@@ -1026,7 +1027,6 @@ input[type="range"]::-moz-range-thumb {
   max-width: 110px;
   height: 22px;
   padding: 0 6px;
-  transform: translateX(-50%);
   overflow: hidden;
   border: 0;
   border-radius: 4px;
@@ -1090,6 +1090,10 @@ input[type="range"]::-moz-range-thumb {
   width: 22px;
   padding: 0;
   font-size: 11px;
+}
+
+.track-remove-btn {
+  color: #f0a8a0;
 }
 
 .track-lane {
@@ -1364,6 +1368,41 @@ input[type="range"]::-moz-range-thumb {
   padding: 0 8px;
 }
 
+.export-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.export-range legend {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.export-range label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.export-range input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+}
+
+.export-range-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .export-estimate {
   margin: 0;
   color: var(--muted);
@@ -1459,6 +1498,11 @@ input[type="range"]::-moz-range-thumb {
 
 /* Tablet: the preview sits above the two panels. */
 
+.app-shell[data-layout="tablet"] .timeline-toolbar {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
 .app-shell[data-layout="tablet"] {
   grid-template-rows: auto minmax(0, 1fr) 270px;
 }
@@ -1525,19 +1569,76 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .app-shell[data-layout="phone"] .transport {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 2px 4px;
   padding: 4px 10px 6px;
 }
 
 .app-shell[data-layout="phone"] .transport-buttons {
-  grid-column: 1 / -1;
+  grid-column: 2;
   justify-content: center;
 }
 
 .app-shell[data-layout="phone"] .transport-volume {
-  grid-column: 1 / -1;
-  justify-self: stretch;
+  grid-column: 3;
+  justify-self: end;
+}
+
+.app-shell[data-layout="phone"] .audio-meter {
+  display: none;
+}
+
+.app-shell[data-layout="phone"] .timeline-toolbar {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.app-shell[data-layout="phone"] .timeline-toolbar .btn {
+  flex: none;
+  width: var(--control);
+  min-width: var(--control);
+  padding: 0;
+}
+
+.app-shell[data-layout="phone"] .timeline-toolbar .btn-label {
+  display: none;
+}
+
+.app-shell[data-layout="phone"] .ruler,
+.app-shell[data-layout="phone"] .ruler-corner {
+  height: 52px;
+}
+
+.app-shell[data-layout="phone"] .ruler-corner {
+  margin-bottom: -52px;
+}
+
+.app-shell[data-layout="phone"] .timeline-marker {
+  top: 1px;
+  max-width: 16px;
+  height: 16px;
+  padding: 0;
+  justify-content: center;
+}
+
+.app-shell[data-layout="phone"] .timeline-marker-label {
+  display: none;
+}
+
+.app-shell[data-layout="phone"] .timeline-marker.selected {
+  max-width: 110px;
+  height: 18px;
+  padding: 0 6px;
+}
+
+.app-shell[data-layout="phone"] .timeline-marker.selected .timeline-marker-label {
+  display: inline;
+}
+
+.app-shell[data-layout="phone"] .inspector > .field,
+.app-shell[data-layout="phone"] .mobile-sheet .inspector .field[for="project-fps-sheet"],
+.mobile-sheet .inspector > .field {
+  padding-inline: 14px;
 }
 
 .field input[type="checkbox"] {
@@ -1798,15 +1899,17 @@ input[type="range"]::-moz-range-thumb {
 
 .asset-edit-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  grid-column: 1 / -1;
   gap: 4px;
-  margin-top: 4px;
 }
 
 .asset-edit-actions .btn {
-  min-height: 24px;
+  flex: 1 1 0;
+  min-height: 28px;
   padding: 0 6px;
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .app-shell[data-layout="phone"] #project-fps,

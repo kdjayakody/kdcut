@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layoutModeForSize, maxTimelineZoom, pinchZoom, sliderToZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft, zoomToSlider } from './layout'
+import { layoutModeForSize, markerLeftPx, maxTimelineZoom, pinchZoom, sliderToZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft, zoomToSlider } from './layout'
 
 describe('layoutModeForSize', () => {
   it('uses the phone studio on small portrait screens', () => {
@@ -110,6 +110,11 @@ describe('timelineWheelScrollDelta', () => {
     const overflowing = { ...base, scrollHeight: 420, clientHeight: 200 }
     expect(timelineWheelScrollDelta(overflowing)).toBeNull()
     expect(timelineWheelScrollDelta({ ...overflowing, shiftKey: true })).toBe(120)
+  })
+
+  it('keeps a marker at time 0 to the right of the track header', () => {
+    expect(markerLeftPx(0, 26.6, 92, 18)).toBe(92)
+    expect(markerLeftPx(2, 80, 196, 80)).toBe(196 + 160 - 40)
   })
 
   it('leaves zoom, trackpad horizontal scroll, and non-overflowing timelines untouched', () => {

@@ -1,6 +1,6 @@
 import { formatTick, rulerStepForZoom, rulerTicks } from '../lib/ruler'
 import { clampFades, supportsVisualFade } from '../lib/fade'
-import { maxTimelineZoom, pinchZoom, sliderToZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft, zoomToSlider } from '../lib/layout'
+import { markerLeftPx, maxTimelineZoom, pinchZoom, sliderToZoom, timelineWheelScrollDelta, trackLabelText, trackLabelWidth, zoomScrollLeft, zoomToSlider } from '../lib/layout'
 import { clamp } from '../lib/time'
 import { useLayoutMode } from '../lib/useLayoutMode'
 import {
@@ -444,21 +444,22 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
           <span className="btn-label">Delete</span>
         </button>
         <span className="toolbar-divider" />
-        <button type="button" className={`btn btn-quiet ${tool === 'blade' ? 'btn-primary' : ''}`} data-testid="blade-tool" aria-pressed={tool === 'blade'} onClick={() => setTool(tool === 'blade' ? 'select' : 'blade')} title="Blade tool (B)">Blade</button>
-        <button type="button" className={`btn btn-quiet ${tool === 'slip' ? 'btn-primary' : ''}`} data-testid="slip-tool" aria-pressed={tool === 'slip'} onClick={() => setTool(tool === 'slip' ? 'select' : 'slip')} title="Slip">Slip</button>
-        <button type="button" className={`btn btn-quiet ${tool === 'slide' ? 'btn-primary' : ''}`} data-testid="slide-tool" aria-pressed={tool === 'slide'} onClick={() => setTool(tool === 'slide' ? 'select' : 'slide')} title="Slide">Slide</button>
-        <button type="button" className={`btn btn-quiet ${tool === 'roll' ? 'btn-primary' : ''}`} data-testid="roll-tool" aria-pressed={tool === 'roll'} onClick={() => setTool(tool === 'roll' ? 'select' : 'roll')} title="Roll">Roll</button>
-        <button type="button" className={`btn btn-quiet ${ripple ? 'btn-primary' : ''}`} data-testid="ripple-toggle" aria-pressed={ripple} onClick={() => setRipple(!ripple)} title="Ripple editing">Ripple</button>
-        <button type="button" className="btn btn-quiet" data-testid="mark-in" onClick={markIn} title="Mark in (I)">In</button>
-        <button type="button" className="btn btn-quiet" data-testid="mark-out" onClick={markOut} title="Mark out (O)">Out</button>
-        <button type="button" className="btn btn-quiet" data-testid="clear-inout" onClick={clearInOut} title="Clear in/out">Clear</button>
-        <button type="button" className="btn btn-quiet" data-testid="add-video-track" onClick={() => addTrack('video')} title="Add video track">+V</button>
-        <button type="button" className="btn btn-quiet" data-testid="add-audio-track" onClick={() => addTrack('audio')} title="Add audio track">+A</button>
-        <button type="button" className="btn btn-quiet" data-testid="add-text-track" onClick={() => addTrack('text')} title="Add text track">+T</button>
+        <button type="button" className={`btn btn-quiet ${tool === 'blade' ? 'btn-primary' : ''}`} data-testid="blade-tool" aria-pressed={tool === 'blade'} aria-label="Blade" onClick={() => setTool(tool === 'blade' ? 'select' : 'blade')} title="Blade tool (B)"><Icon name="blade" /><span className="btn-label">Blade</span></button>
+        <button type="button" className={`btn btn-quiet ${tool === 'slip' ? 'btn-primary' : ''}`} data-testid="slip-tool" aria-pressed={tool === 'slip'} aria-label="Slip" onClick={() => setTool(tool === 'slip' ? 'select' : 'slip')} title="Slip"><Icon name="slip" /><span className="btn-label">Slip</span></button>
+        <button type="button" className={`btn btn-quiet ${tool === 'slide' ? 'btn-primary' : ''}`} data-testid="slide-tool" aria-pressed={tool === 'slide'} aria-label="Slide" onClick={() => setTool(tool === 'slide' ? 'select' : 'slide')} title="Slide"><Icon name="slide" /><span className="btn-label">Slide</span></button>
+        <button type="button" className={`btn btn-quiet ${tool === 'roll' ? 'btn-primary' : ''}`} data-testid="roll-tool" aria-pressed={tool === 'roll'} aria-label="Roll" onClick={() => setTool(tool === 'roll' ? 'select' : 'roll')} title="Roll"><Icon name="roll" /><span className="btn-label">Roll</span></button>
+        <button type="button" className={`btn btn-quiet ${ripple ? 'btn-primary' : ''}`} data-testid="ripple-toggle" aria-pressed={ripple} aria-label="Ripple editing" onClick={() => setRipple(!ripple)} title="Ripple editing"><Icon name="ripple" /><span className="btn-label">Ripple</span></button>
+        <button type="button" className="btn btn-quiet" data-testid="mark-in" aria-label="Mark in" onClick={markIn} title="Mark in (I)"><Icon name="markIn" /><span className="btn-label">In</span></button>
+        <button type="button" className="btn btn-quiet" data-testid="mark-out" aria-label="Mark out" onClick={markOut} title="Mark out (O)"><Icon name="markOut" /><span className="btn-label">Out</span></button>
+        <button type="button" className="btn btn-quiet" data-testid="clear-inout" aria-label="Clear in and out" onClick={clearInOut} title="Clear in/out"><Icon name="close" /><span className="btn-label">Clear</span></button>
+        <button type="button" className="btn btn-quiet" data-testid="add-video-track" aria-label="Add video track" onClick={() => addTrack('video')} title="Add video track"><Icon name="video" /><span className="btn-label">+V</span></button>
+        <button type="button" className="btn btn-quiet" data-testid="add-audio-track" aria-label="Add audio track" onClick={() => addTrack('audio')} title="Add audio track"><Icon name="audio" /><span className="btn-label">+A</span></button>
+        <button type="button" className="btn btn-quiet" data-testid="add-text-track" aria-label="Add text track" onClick={() => addTrack('text')} title="Add text track"><Icon name="text" /><span className="btn-label">+T</span></button>
         <button
           type="button"
           className="btn btn-quiet"
           data-testid="freeze-frame"
+          aria-label="Freeze frame"
           title="Freeze frame at playhead"
           onClick={() => {
             void captureFreezeFrame().then((blob) => {
@@ -480,7 +481,8 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
             })
           }}
         >
-          Freeze
+          <Icon name="freeze" />
+          <span className="btn-label">Freeze</span>
         </button>
         <button
           type="button"
@@ -673,7 +675,12 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 title={`${marker.label} (${marker.time.toFixed(2)}s)`}
                 aria-label={`${marker.label} at ${marker.time.toFixed(2)} s`}
                 style={{
-                  left: labelWidth + (markerPreview?.id === marker.id ? markerPreview.time : marker.time) * pxPerSecond,
+                  left: markerLeftPx(
+                    markerPreview?.id === marker.id ? markerPreview.time : marker.time,
+                    pxPerSecond,
+                    labelWidth,
+                    layoutMode === 'phone' ? 16 : 80,
+                  ),
                   ['--marker-color' as string]: marker.color,
                 }}
                 onPointerDown={(event) => {
@@ -738,11 +745,11 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                 <Icon name={TRACK_ICONS[track.kind]} size={15} />
                 <span>{trackLabelText(track.name, layoutMode)}</span>
                 <span className="track-mix">
-                  <button type="button" className="btn btn-quiet track-mix-btn" data-testid={`track-lock-${track.id}`} aria-pressed={Boolean(track.locked)} aria-label={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackLock(track.id) }}>L</button>
+                  <button type="button" className="btn btn-quiet track-mix-btn" data-testid={`track-lock-${track.id}`} aria-pressed={Boolean(track.locked)} aria-label={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`} title={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackLock(track.id) }}><Icon name={track.locked ? 'unlock' : 'lock'} size={12} /></button>
                   {track.kind !== 'audio' ? (
-                    <button type="button" className="btn btn-quiet track-mix-btn track-hide-btn" data-testid={`track-hide-${track.id}`} aria-pressed={Boolean(track.hidden)} aria-label={track.hidden ? `Show ${track.name}` : `Hide ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackHide(track.id) }}>H</button>
+                    <button type="button" className="btn btn-quiet track-mix-btn track-hide-btn" data-testid={`track-hide-${track.id}`} aria-pressed={Boolean(track.hidden)} aria-label={track.hidden ? `Show ${track.name}` : `Hide ${track.name}`} title={track.hidden ? `Show ${track.name}` : `Hide ${track.name}`} onClick={(event) => { event.stopPropagation(); toggleTrackHide(track.id) }}><Icon name={track.hidden ? 'show' : 'hide'} size={12} /></button>
                   ) : null}
-                  <button type="button" className="btn btn-quiet track-mix-btn track-remove-btn" data-testid={`track-remove-${track.id}`} aria-label={`Delete ${track.name}`} onClick={(event) => { event.stopPropagation(); removeTrack(track.id) }}>×</button>
+                  <button type="button" className="btn btn-quiet track-mix-btn track-remove-btn" data-testid={`track-remove-${track.id}`} aria-label={`Delete ${track.name}`} title={`Delete ${track.name}`} onClick={(event) => { event.stopPropagation(); removeTrack(track.id) }}><Icon name="trash" size={12} /></button>
                 </span>
                 {track.kind !== 'text' ? (
                   <span className="track-mix">
@@ -752,10 +759,10 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                       data-testid={`track-mute-${track.id}`}
                       aria-pressed={Boolean(track.muted)}
                       aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
-                      title={track.muted ? 'Unmute track' : 'Mute track'}
+                      title={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
                       onClick={() => toggleTrackMute(track.id)}
                     >
-                      M
+                      <Icon name={track.muted ? 'muted' : 'volume'} size={12} />
                     </button>
                     <button
                       type="button"
@@ -763,7 +770,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                       data-testid={`track-solo-${track.id}`}
                       aria-pressed={Boolean(track.solo)}
                       aria-label={track.solo ? `Unsolo ${track.name}` : `Solo ${track.name}`}
-                      title="Solo track. Alt-click to solo only this track."
+                      title={track.solo ? `Unsolo ${track.name}` : `Solo ${track.name}. Alt-click to solo only this track.`}
                       onClick={(event) => toggleTrackSolo(track.id, event.altKey)}
                     >
                       S
@@ -820,7 +827,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                     <button
                       type="button"
                       aria-pressed={isSelected}
-                      aria-label={`${clip.text?.trim() || clip.name}, ${clip.kind} at ${clip.start.toFixed(2)} s`}
+                      aria-label={`${clip.text?.trim() || clip.name}, ${clip.kind} at ${clip.start.toFixed(3)} s`}
                       key={clip.id}
                       onClick={(event) => {
                         // Pointer presses are handled in onPointerDown; detail is 0 for keyboard activation.
