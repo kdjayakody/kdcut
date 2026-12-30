@@ -773,7 +773,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
                       title={track.solo ? `Unsolo ${track.name}` : `Solo ${track.name}. Alt-click to solo only this track.`}
                       onClick={(event) => toggleTrackSolo(track.id, event.altKey)}
                     >
-                      S
+                      <Icon name="solo" size={12} />
                     </button>
                   </span>
                 ) : null}

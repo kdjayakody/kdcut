@@ -36,6 +36,7 @@ const PATHS = {
   freeze: 'M12 3v18M5 7l14 10M19 7 5 17',
   close: 'M6 6l12 12M18 6 6 18',
   copy: 'M9 9h10v10H9zM15 9V5H5v10h4',
+  solo: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z',
   loop: 'M17 2v4h-4M7 22v-4h4M20 12a8 8 0 0 0-13.5-5.8L4 8M4 12a8 8 0 0 0 13.5 5.8L20 16',
 } as const
 
