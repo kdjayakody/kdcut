@@ -37,6 +37,28 @@ export function pickRecorderMimeType(): string {
   return ''
 }
 
+const CODEC_LABELS: Record<string, string> = {
+  vp9: 'VP9',
+  vp8: 'VP8',
+  opus: 'Opus',
+  avc1: 'H.264',
+  mp4a: 'AAC',
+}
+
+/** The container and codecs a recorder type produces, for the export menu; null when there is none. */
+export function describeRecorderFormat(mimeType: string): string | null {
+  if (!mimeType) return null
+  const [type, ...params] = mimeType.split(';').map((part) => part.trim())
+  const container =
+    type === 'video/webm' ? 'WebM' : type === 'video/mp4' ? 'MP4' : type.replace(/^video\//, '').toUpperCase()
+  const codecsParam = params.find((param) => param.startsWith('codecs='))
+  const codecs = (codecsParam ? codecsParam.slice('codecs='.length).split(',') : [])
+    .map((codec) => codec.trim())
+    .filter(Boolean)
+    .map((codec) => CODEC_LABELS[codec.toLowerCase()] ?? CODEC_LABELS[codec.toLowerCase().split('.')[0]] ?? codec.toUpperCase())
+  return codecs.length > 0 ? `${container} (${codecs.join(' + ')})` : container
+}
+
 export function extensionForMime(mimeType: string): string {
   if (mimeType.includes('mp4')) return 'mp4'
   return 'webm'

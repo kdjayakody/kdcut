@@ -5,7 +5,7 @@ import { downloadPngSequence } from '../lib/exportImageSequence'
 import { downloadBlob, exportCurrentFrame, exportTimeline, type FrameFormat } from '../lib/exportTimeline'
 import { defaultExportFileName, formatByteSize, QUALITY_BITRATES, resolveExportSize, sanitizeExportFileName, type ExportSettings } from '../lib/exportSettings'
 import { exportMenuHint, markedExportRange } from '../lib/exportRange'
-import { pickRecorderMimeType } from '../lib/mime'
+import { describeRecorderFormat, pickRecorderMimeType } from '../lib/mime'
 import { useProjectStore } from '../store/projectStore'
 import { ASPECT_PRESETS, PROJECT_FRAME_RATES } from '../types'
 import { ExportDialog } from './ExportDialog'
@@ -43,6 +43,9 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
   const exporting = exportProgress !== null
   const disabled = exporting || Boolean(busyLabel)
   const menuVisible = exportMenuOpen && !disabled
+  // The hint names the container this browser will really produce, so the menu stops promising a
+  // choice between WebM and MP4 that the export does not offer (#332).
+  const recorderFormat = menuVisible ? describeRecorderFormat(pickRecorderMimeType()) : null
   const activePresetId =
     ASPECT_PRESETS.find((preset) => preset.width === width && preset.height === height)?.id ??
     ASPECT_PRESETS[0].id
@@ -421,6 +424,7 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
                 className="export-menu-item"
                 role="menuitem"
                 data-testid="export-video-option"
+                disabled={!recorderFormat}
                 onClick={() => {
                   setExportMenuOpen(false)
                   setExportDialogOpen(true)
@@ -428,7 +432,9 @@ export function Header({ phone, onShowHistory, onShowUndoHistory }: { phone: boo
               >
                 <span className="export-menu-title">Export video</span>
                 <span className="export-menu-hint">
-                  {exportMenuHint(exportRange, 'WebM or MP4')}
+                  {recorderFormat
+                    ? exportMenuHint(exportRange, recorderFormat)
+                    : 'This browser supports none of the video formats the export uses.'}
                 </span>
               </button>
               <button
